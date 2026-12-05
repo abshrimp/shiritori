@@ -5,6 +5,7 @@ import argparse, json, os, pathlib, sqlite3, tempfile, sys, shutil, gzip
 from contextlib import closing, contextmanager
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from app.instance_lock import acquire
+from app.release_activation import file_generation, state_generation
 from tools.backup import copy_db
 
 NAMES=('state.sqlite3','dictionary.sqlite3')
@@ -70,6 +71,7 @@ def restore(source,data):
             with closing(sqlite3.connect(tmp/NAMES[0])) as db:
                 if not db.execute('SELECT round,attempt FROM state LIMIT 1').fetchone():raise ValueError('Missing game state')
                 if db.execute('PRAGMA user_version').fetchone()[0]>1:raise ValueError('Unsupported database version')
+                if state_generation(db)!=file_generation(tmp/NAMES[1]):raise ValueError('Backup dictionary and state generations do not match')
             with closing(sqlite3.connect(tmp/NAMES[1])) as db:
                 if not db.execute('SELECT id,reading FROM words LIMIT 1').fetchone():raise ValueError('Empty dictionary')
             old=pathlib.Path(tempfile.mkdtemp(prefix='pre-restore-',dir=data));sync_dir(data)

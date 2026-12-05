@@ -4,6 +4,7 @@ Run locally or via docker compose exec. Backups contain the private cookie/IP HM
 import argparse, os, pathlib, sqlite3, tempfile, datetime, shutil, sys
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from app.instance_lock import acquire
+from app.release_activation import file_generation, state_generation
 from contextlib import closing
 
 def copy_db(source,destination):
@@ -22,6 +23,9 @@ def _backup(data,output):
             after=lex.stat()
             if (before.st_dev,before.st_ino,before.st_mtime_ns)==(after.st_dev,after.st_ino,after.st_mtime_ns):break
         else:raise RuntimeError('Dictionary rotated during backup; retry later')
+        with closing(sqlite3.connect((tmp/'state.sqlite3').as_uri()+'?mode=ro',uri=True)) as db:
+            if state_generation(db)!=file_generation(tmp/'dictionary.sqlite3'):
+                raise RuntimeError('Dictionary activation in progress; retry backup later')
         for p in tmp.iterdir():
             p.chmod(0o600)
             with p.open('rb') as f:os.fsync(f.fileno())

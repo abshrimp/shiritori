@@ -46,11 +46,16 @@ def run(engine,executable=None):
                 # Hold the first state response to test the initial loading UI independently of network speed.
                 pending=[]
                 page.route('**/api/state',lambda route:pending.append(route))
-                with page.expect_request('**/api/state',timeout=10000):
-                    page.goto(base+'/',wait_until='domcontentloaded')
+                try:
+                    with page.expect_request('**/api/state',timeout=10000):
+                        page.goto(base+'/',wait_until='domcontentloaded')
+                except Exception as e:
+                    raise AssertionError(f'Initial state request failed; JavaScript errors: {errors}') from e
                 expect(page.locator('#initial-loading')).to_be_visible()
+                assert page.evaluate("""() => ['.brand','.logo','#loading-status'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
                 expect(page.locator('#play')).to_be_hidden()
                 expect(page.locator('#history-trigger')).to_be_disabled()
+                assert page.evaluate("""() => [...document.querySelectorAll('button,button *,a[href],a[href] *')].every(el=>getComputedStyle(el).cursor==='pointer')""")
                 # The route callback is dispatched while Playwright is processing page events.
                 for _ in range(80):
                     if pending:break
@@ -72,6 +77,8 @@ def run(engine,executable=None):
                 page.locator('[data-legal="privacy-policy"]').click()
                 dialog=page.locator('#privacy-policy')
                 expect(dialog).to_be_visible()
+                assert dialog.locator('.legal-content p').first.evaluate('(el)=>getComputedStyle(el).cursor')=='text'
+                assert dialog.locator('.legal-content a').first.evaluate('(el)=>getComputedStyle(el).cursor')=='pointer'
                 assert dialog.evaluate("(el)=>getComputedStyle(el).animationDuration")=='0.34s'
                 assert dialog.evaluate("(el)=>{el.querySelector('[data-close-legal]').click();return el.open && el.classList.contains('is-closing') && getComputedStyle(el).animationDuration==='0.16s' && getComputedStyle(el,'::backdrop').animationDuration==='0.16s'}")
                 expect(dialog).to_be_hidden(timeout=2000)
@@ -83,21 +90,48 @@ def run(engine,executable=None):
                     page.set_viewport_size({'width':width,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),width
                     overscroll=page.evaluate("""() => {
                         const mobile=matchMedia('(max-width:700px), (pointer:coarse)').matches;
-                        const nodes=[document.documentElement,document.body,...document.querySelectorAll('.archive-scroll,.legal-content,.announcement-content')];
+                        const nodes=[document.documentElement,document.body,...document.querySelectorAll('.archive-scroll,.legal-content,.announcement-content,.stats-content')];
                         return {mobile,styles:nodes.map(el=>[getComputedStyle(el).overscrollBehaviorX,getComputedStyle(el).overscrollBehaviorY])};
                     }""")
                     if overscroll['mobile']:assert all(pair==['none','none'] for pair in overscroll['styles']),(width,overscroll)
-                    for selector in ('#theme-toggle','#share-link'):
+                    assert page.locator('.opening-suffix').evaluate('(el)=>getComputedStyle(el).display')==('none' if width<=700 else 'inline')
+                    if width<=700:expect(page.locator('#theme-toggle')).to_be_hidden()
+                    else:expect(page.locator('#theme-toggle')).to_be_visible()
+                    for selector in (('#share-link',) if width<=700 else ('#theme-toggle','#share-link')):
                         box=page.locator(selector).bounding_box()
                         size=40 if width<=700 else 34
                         assert abs(box['width']-size)<1 and abs(box['height']-size)<1,(width,selector,box)
                         assert box['x']>=0 and box['x']+box['width']<=width,(width,selector,box)
-                page.set_viewport_size({'width':390,'height':844});page.locator('#theme-toggle').click()
+                # Desktop manual choice survives mobile mode, which always follows the OS.
+                page.set_viewport_size({'width':1280,'height':844});page.locator('#theme-toggle').click()
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                page.set_viewport_size({'width':390,'height':844})
+                expect(page.locator('#theme-toggle')).to_be_hidden()
+                expect(page.locator('html')).to_have_attribute('data-theme','light')
+                expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#4058d6')
+                page.emulate_media(color_scheme='dark')
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#101010')
+                page.emulate_media(color_scheme='light')
+                expect(page.locator('html')).to_have_attribute('data-theme','light')
+                page.set_viewport_size({'width':1280,'height':844})
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                page.set_viewport_size({'width':390,'height':844})
+                page.emulate_media(color_scheme='dark')
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
                 assert page.locator('body').evaluate("(el)=>getComputedStyle(el).backgroundColor")=='rgb(16, 16, 16)'
                 expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#101010')
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
+                assert page.evaluate("""() => ['.search','#query','#prefix','.field-label','.field-label svg','.archive-search','.archive-search svg','#archive-query'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='text')""")
+                assert page.evaluate("""() => ['.clock','.clock-ring','#progress','#letter','#seconds','.clock-label','.notice','.next-placeholder'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
+                page.locator('#prefix').click()
+                expect(page.locator('#query')).to_be_focused()
                 assert page.locator('#history-trigger').bounding_box()['height']>=40
                 assert page.locator('#status-switch').bounding_box()['height']>=40
+                page.set_viewport_size({'width':1280,'height':844})
+                assert page.locator('#history-trigger').bounding_box()['height']==34
+                assert page.locator('#status-switch').bounding_box()['height']==34
+                page.set_viewport_size({'width':390,'height':844})
                 expect(notice).to_be_hidden()  # SSE round transitions must not reopen it.
                 page.emulate_media(reduced_motion='no-preference')
                 ring=page.locator('#progress')
@@ -132,27 +166,48 @@ def run(engine,executable=None):
                     assert len(held)==1,(pattern,len(held))
                     return lambda:(held[0].continue_(),page.unroute(pattern,handler))
                 page.locator('#query').fill('しし')
+                page.locator('#people').click()
+                expect(page.locator('#stats-dialog')).to_be_visible()
+                expect(page.locator('#stat-votes')).to_have_text('0')
+                expect(page.locator('#stat-rate')).to_have_text('–')
+                page.locator('#stats-close').click()
+                expect(page.locator('#stats-dialog')).to_be_hidden()
                 release=hold_request('**/api/search?*',lambda:page.locator('.search-btn').click())
                 expect(page.locator('#options')).to_have_attribute('aria-busy','true')
                 expect(page.locator('.candidate-loading')).to_be_visible()
                 expect(page.locator('.search-btn')).to_be_disabled()
                 expect(page.locator('#submit')).to_be_disabled()
+                assert page.locator('.search-btn').evaluate("(el)=>getComputedStyle(el,'::after').cursor")=='pointer'
+                assert page.locator('.candidate-loading').evaluate('(el)=>getComputedStyle(el).cursor')=='default'
                 assert page.locator('.candidate-loading').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
                 release()
                 expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
+                assert page.evaluate("""() => [...document.querySelectorAll('button,button *')].every(el=>getComputedStyle(el).cursor==='pointer')""")
                 expect(page.locator('#options')).to_have_attribute('aria-busy','false')
                 expect(page.locator('.candidate-loading')).to_have_count(0)
                 release=hold_request('**/api/vote',lambda:page.locator('#submit').click())
                 expect(page.locator('#submit')).to_have_attribute('aria-busy','true')
-                expect(page.locator('#submit-label')).to_contain_text('送信中')
+                expect(page.locator('#submit-label')).to_be_hidden()
+                expect(page.locator('#submit')).to_have_attribute('aria-label','投票を送信中…')
+                assert page.locator('#submit').evaluate("el=>getComputedStyle(el,'::before').display")=='block'
                 expect(page.locator('#submit')).to_be_disabled()
                 expect(page.locator('#query')).to_be_disabled()
                 release()
                 expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
+                expect(page.locator('#submit-label')).to_be_visible()
                 expect(page.locator('#submit')).to_have_attribute('aria-busy','false')
                 second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled();expect(second.locator('#announcement-dialog')).to_be_hidden()
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
+                page.locator('#opening').click()
+                expect(page.locator('#stats-dialog')).to_be_visible()
+                for key in ('votes','wins','solo','solo-wins','streak'):
+                    expect(page.locator('#stat-'+key)).to_have_text('1')
+                expect(page.locator('#stat-rate')).to_have_text('100%')
+                expect(page.locator('#stat-match')).to_have_text('0')
+                expect(page.locator('#stat-pending')).to_have_text('0')
+                page.locator('#stats-close').click()
+                expect(page.locator('#stats-dialog')).to_be_hidden()
                 release=hold_request('**/api/history?*',lambda:page.locator('#history-trigger').click())
                 expect(page.locator('#archive-count')).to_contain_text('履歴を読み込み中')
                 expect(page.locator('#archive-list')).to_have_attribute('aria-busy','true')
@@ -161,6 +216,56 @@ def run(engine,executable=None):
                 expect(page.locator('#archive-list')).to_have_attribute('aria-busy','false')
                 expect(page.locator('#archive-count')).not_to_contain_text('読み込み中')
                 page.keyboard.press('Escape');expect(page.locator('#history-dialog')).to_be_hidden()
+                # Simulate successive opening events with a long, paginated history.
+                archive=context.new_page()
+                archive.add_init_script("""window.EventSource=class extends EventTarget {
+                    constructor(){super();window.testHistoryStream=this;document.documentElement.dataset.testStreamReady='true';}
+                    close(){}
+                };""")
+                clock=int(time.time()*1000)
+                initial={'revision':0,'maintenance':False,'announcement':'','cycle':1,'round':201,'attempt':201,'letter':'し','phase':'vote','deadline':clock+120000,'serverTime':clock,'voteMs':25000,'resultMs':5000,'participants':1,'voted':None,'personal':None,'ipBlocked':False,'result':None,'history':[],'turnstileSiteKey':''}
+                latest=[200]
+                def archive_fixture(route):
+                    from urllib.parse import parse_qs,urlsplit
+                    query=parse_qs(urlsplit(route.request.url).query)
+                    before=int(query.get('before',['0'])[0]) or latest[0]+1
+                    rounds=list(range(min(latest[0],before-1),0,-1))
+                    items=[{'round':n,'word':'しし','reading':'しし','id':'j:1','at':clock} for n in rounds[:100]]
+                    route.fulfill(json={'items':items,'total':latest[0],'next':rounds[99] if len(rounds)>100 else None})
+                archive.route('**/api/state',lambda route:route.fulfill(json=initial))
+                archive.route('**/api/history?*',archive_fixture)
+                archive.goto(base+'/')
+                expect(archive.locator('html')).to_have_attribute('data-test-stream-ready','true',timeout=10000)
+                archive.locator('#history-trigger').click()
+                expect(archive.locator('#archive-list li')).to_have_count(100)
+                archive.locator('#archive-more').click()
+                expect(archive.locator('#archive-list li')).to_have_count(200)
+                scroll=archive.locator('#archive-scroll')
+                scroll.evaluate('(el)=>el.scrollTop=1500')
+                archive.evaluate("""() => {
+                    const sc=document.querySelector('#archive-scroll');
+                    const bounds=sc.getBoundingClientRect();
+                    window.archiveAnchor=[...sc.querySelectorAll('li')].find(el=>el.getBoundingClientRect().top>=bounds.top);
+                    window.archiveAnchorOffset=window.archiveAnchor.getBoundingClientRect().top-bounds.top;
+                }""")
+                def new_history(round_number):
+                    latest[0]=round_number
+                    t=int(time.time()*1000)+round_number
+                    data={**initial,'round':round_number,'attempt':round_number,'phase':'results','serverTime':t,'deadline':t+5000,'result':{'ranks':[{'w':{'word':'しし','reading':'しし','id':'j:1'},'n':1}],'next':'し','started':t,'participants':1,'total':1,'auto':False}}
+                    archive.evaluate("(data)=>window.testHistoryStream.dispatchEvent(new MessageEvent('state',{data:JSON.stringify(data)}))",data)
+                new_history(201)
+                expect(archive.locator('#archive-list li')).to_have_count(201)
+                expect(archive.locator('#archive-list li').first).to_have_attribute('data-round','201')
+                assert archive.evaluate("""() => {
+                    const sc=document.querySelector('#archive-scroll');
+                    return window.archiveAnchor.isConnected && Math.abs(window.archiveAnchor.getBoundingClientRect().top-sc.getBoundingClientRect().top-window.archiveAnchorOffset)<2;
+                }""")
+                scroll.evaluate('(el)=>el.scrollTop=0')
+                new_history(202)
+                expect(archive.locator('#archive-list li')).to_have_count(202)
+                expect(archive.locator('#archive-list li').first).to_have_attribute('data-round','202')
+                assert scroll.evaluate('(el)=>el.scrollTop')==0
+                archive.close()
                 page.goto(base+'/privacy');assert 'プライバシーポリシー' in page.title();assert not errors,errors
                 # Exercise connection verification with a mocked widget, never an external challenge.
                 auth=context.new_page()
@@ -171,14 +276,41 @@ def run(engine,executable=None):
                     else:route.continue_()
                 auth.route('**/api/state',require_admission)
                 auth.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
-                auth.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');return 1},remove(){}};"))
+                auth.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');document.documentElement.dataset.testAdmissionReady='true';return 1},remove(){}};"))
                 auth.goto(base+'/',wait_until='domcontentloaded')
-                expect(auth.locator('#loading-status')).to_contain_text('Cloudflare 認証中',timeout=10000)
+                expect(auth.locator('#loading-status')).to_contain_text('接続中',timeout=10000)
                 expect(auth.locator('#initial-loading')).to_be_visible()
-                auth.wait_for_function("typeof window.finishMockAdmission==='function'")
-                auth.evaluate("window.finishMockAdmission()")
+                expect(auth.locator('#admission-loading')).to_be_hidden()
+                expect(auth.locator('#notice')).to_be_hidden()
+                expect(auth.locator('html')).to_have_attribute('data-test-admission-ready','true',timeout=15000)
+                auth.evaluate("() => window.finishMockAdmission()")
                 expect(auth.locator('#initial-loading')).to_be_hidden(timeout=10000)
                 auth.close()
+                # Re-authentication while the game is visible must use only the inline status.
+                reconnect=context.new_page()
+                reconnect.add_init_script("""window.EventSource=class extends EventTarget {
+                    constructor(){super();window.testReconnectStream=this;document.documentElement.dataset.testStreamReady='true';}
+                    close(){}
+                };""")
+                admission_needed=[False]
+                def reconnect_state(route):
+                    route.fulfill(json={'admissionRequired':True,'turnstileSiteKey':'test'} if admission_needed[0] else {**initial,'serverTime':int(time.time()*1000),'deadline':int(time.time()*1000)+120000})
+                reconnect.route('**/api/state',reconnect_state)
+                reconnect.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
+                reconnect.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');document.documentElement.dataset.testAdmissionReady='true';return 1},remove(){}};"))
+                reconnect.goto(base+'/')
+                expect(reconnect.locator('html')).to_have_attribute('data-test-stream-ready','true',timeout=10000)
+                expect(reconnect.locator('#play')).to_be_visible()
+                admission_needed[0]=True
+                reconnect.evaluate('() => window.testReconnectStream.onerror()')
+                expect(reconnect.locator('html')).to_have_attribute('data-test-admission-ready','true',timeout=15000)
+                expect(reconnect.locator('#notice')).to_have_text('接続中…')
+                expect(reconnect.locator('#admission-loading')).to_be_hidden()
+                expect(reconnect.locator('#initial-loading')).to_be_hidden()
+                admission_needed[0]=False
+                reconnect.evaluate("() => window.finishMockAdmission()")
+                expect(reconnect.locator('#notice')).not_to_have_text('接続中…',timeout=10000)
+                reconnect.close()
                 print(engine.name,'browser flow passed',flush=True)
             finally:
                 try:

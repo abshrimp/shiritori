@@ -6,9 +6,11 @@ from app.server import parse_start_at, now
 from app.import_dictionary import norm
 from app.operations import control, trim_operator_log
 from app.instance_lock import acquire
+from app.release_activation import file_generation, state_generation
 from app.archive_index import initialize_archive
 from app.update_dictionary import download, refresh
 from tools.backup import copy_db
+from tools.reload_dictionary import reload_release
 
 def connect(path):
     return sqlite3.connect(path.resolve().as_uri()+'?mode=rw',uri=True,timeout=5)
@@ -49,7 +51,7 @@ def main():
     for n in ('block-word','unblock-word','block-reading','unblock-reading'):
         a=sp.add_parser(n);a.add_argument('value')
     sp.add_parser('doctor');sp.add_parser('storage');a=sp.add_parser('rotate-key');a.add_argument('--confirm',required=True);a=sp.add_parser('purge');a.add_argument('round',type=int);a.add_argument('--confirm',required=True);a=sp.add_parser('reset');a.add_argument('--confirm',required=True)
-    a=sp.add_parser('find-word');a.add_argument('word');sp.add_parser('status');sp.add_parser('blocked');sp.add_parser('audit');sp.add_parser('refresh-dictionary');sp.add_parser('rollback-dictionary');a=sp.add_parser('redact-history');a.add_argument('round',type=int);a=sp.add_parser('export');a.add_argument('table',choices=['history','round_results','round_candidates']);a.add_argument('output',type=pathlib.Path)
+    a=sp.add_parser('find-word');a.add_argument('word');sp.add_parser('status');sp.add_parser('blocked');sp.add_parser('audit');sp.add_parser('refresh-dictionary');a=sp.add_parser('reload-dictionary');a.add_argument('--archive',type=pathlib.Path);sp.add_parser('rollback-dictionary');a=sp.add_parser('redact-history');a.add_argument('round',type=int);a=sp.add_parser('export');a.add_argument('table',choices=['history','round_results','round_candidates']);a.add_argument('output',type=pathlib.Path)
     args=p.parse_args();data=args.data.resolve();action=args.action
     if action in ('pause','resume','announce','block','unblock','block-word','unblock-word','block-reading','unblock-reading'):
         if len(getattr(args,'message',''))>300 or len(getattr(args,'id',''))>2048:raise ValueError('input too long')
@@ -105,6 +107,8 @@ def main():
         src=data/'dictionary.sqlite3';dest=data/'dictionary.sqlite3.pending'
         if dest.exists():raise RuntimeError('A dictionary is already staged')
         print(refresh(src,dest,download()))
+    elif action=='reload-dictionary':
+        print(json.dumps(reload_release(data,args.archive),ensure_ascii=False,indent=2))
     elif action=='rollback-dictionary':
         src=data/'dictionary.sqlite3';previous=data/'dictionary.sqlite3.previous';pending=data/'dictionary.sqlite3.pending'
         # Stop game AND updater first: staged update is activated at a round boundary.
@@ -112,6 +116,11 @@ def main():
         try:
             update_lock=acquire(data/'dictionary.sqlite3.update.lock')
             if pending.exists():raise RuntimeError('A dictionary is already staged; inspect it first')
+            if (data/'.restore-in-progress').exists():raise RuntimeError('Interrupted restore')
+            with closing(connect(data/'state.sqlite3')) as db:
+                active=state_generation(db)
+            if file_generation(src)!=active or file_generation(previous)!=active:
+                raise RuntimeError('Cannot roll back across a release migration; restore a matching state/dictionary backup pair')
             copy_db(previous,pending);pending.chmod(0o600);print('Rollback staged for the next round boundary')
         finally:
             if update_lock is not None:os.close(update_lock)

@@ -14,4 +14,5 @@ tests
 docs
 README.md
 SECURITY.md
-deploy
+deploy/*
+!deploy/dictionary-release.json

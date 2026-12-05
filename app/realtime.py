@@ -4,7 +4,7 @@ SSE writes never hold the game lock; one latest state and one tick per connectio
 import asyncio, heapq, itertools, base64, collections, concurrent.futures, gzip, hashlib, hmac, json, logging, os, re, secrets, threading, time, subprocess, sys, shutil, sqlite3
 from pathlib import Path
 from aiohttp import web, ClientSession, ClientTimeout, TCPConnector, ClientError
-from app.security import Security, digest
+from app.security import Security, digest, canonical_device_signal, device_group
 from app.import_dictionary import norm
 from app.server import now, QueryBudgetExceeded, parse_start_at
 from app.analytics import configure_analytics
@@ -99,14 +99,15 @@ class Hub:
         t=time.monotonic()
         while self.fallback and next(iter(self.fallback.values()))<=t:self.fallback.popitem(last=False)
     def ipkey(self,group):return self.g.ip_key(self.common['attempt'],group)
+    def blocked(self,group):return any(k in self.ips for k in self.g.ip_keys(self.common['attempt'],group))
     def data(self,client,group):
         k=self.votes.get(client);w=self.words.get(k);personal={'w':w,'n':self.counts[k]} if w and self.common['phase']=='results' else None
-        return dict(self.common,serverTime=now(),participants=self.count(),voted=w,personal=personal,ipBlocked=bool(not w and self.ips and self.ipkey(group) in self.ips),turnstileSiteKey=self.sec.sitekey)
+        return dict(self.common,serverTime=now(),participants=self.count(),voted=w,personal=personal,ipBlocked=bool(not w and self.ips and self.blocked(group)),turnstileSiteKey=self.sec.sitekey)
     def broadcast(self):
         # Serialize identical payloads once, not once per viewer. Private data never crosses clients.
         frames={};count=self.count();t=now();common=dict(self.common,serverTime=t,participants=count,turnstileSiteKey=self.sec.sitekey)
         for s in self.streams:
-            k=self.votes.get(s.client);blocked=bool(not k and self.ips and self.ipkey(s.group) in self.ips);key=(k,blocked)
+            k=self.votes.get(s.client);blocked=bool(not k and self.ips and self.blocked(s.group));key=(k,blocked)
             if key not in frames:
                 w=self.words.get(k);personal={'w':w,'n':self.counts[k]} if w and common['phase']=='results' else None
                 frames[key]=StatePacket(dict(common,voted=w,personal=personal,ipBlocked=blocked))
@@ -218,7 +219,7 @@ class Hub:
         if len(self.pending_groups)>=self.vote_limit:self.impairment();raise Busy()
         if self.common.get('maintenance') or self.common['phase']!='vote' or self.common['attempt']!=attempt or now()>=self.common['deadline']:raise ValueError('受付終了')
         if client in self.votes:raise ValueError('投票済みです')
-        if self.ipkey(group) in self.ips:raise ValueError('このIPアドレスからは投票済みです')
+        if self.blocked(group):raise ValueError('この端末からは投票済みです')
         if self.sec.enabled and (not isinstance(token,str) or not 1<=len(token)<=2048):raise web.HTTPForbidden(text='認証に失敗しました。もう一度お試しください')
         token_key=hashlib.sha256(token.encode()).digest() if self.sec.enabled else None
         if token_key is not None and token_key in self.pending_tokens:raise Busy()
@@ -310,13 +311,14 @@ class App:
         if value:res.set_cookie('sid',value,path='/',httponly=True,samesite='Strict',max_age=31536000,secure=os.getenv('SECURE_COOKIE','1' if self.sec.enabled else '0')=='1')
         return res
     def admission(self,req,client,group):
-        if self.sec.dev:return True
         value=req.cookies.get('admission','')
-        if not re.fullmatch(r'[0-9]{1,12}\.[a-f0-9]{64}',value):return False
-        exp,mac=value.split('.')
-        return int(time.time())<int(exp)<=int(time.time())+3600 and hmac.compare_digest(mac,digest(self.g.secret,'admission',f'{client}:{group}:{exp}'))
-    def grant(self,res,client,group):
-        exp=str(int(time.time())+1800);value=exp+'.'+digest(self.g.secret,'admission',f'{client}:{group}:{exp}')
+        if re.fullmatch(r'[0-9]{1,12}\.[a-f0-9]{64}\.[a-f0-9]{64}',value):
+            exp,signal,mac=value.split('.')
+            if int(time.time())<int(exp)<=int(time.time())+3600 and hmac.compare_digest(mac,digest(self.g.secret,'admission-device',f'{client}:{group}:{exp}:{signal}')):return signal
+        # Existing leases must be renewed; development fixtures can still use the legacy path.
+        return '' if self.sec.dev and not req.headers.get('X-Shiritori-Device') else None
+    def grant(self,res,client,group,signal):
+        exp=str(int(time.time())+1800);value=exp+'.'+signal+'.'+digest(self.g.secret,'admission-device',f'{client}:{group}:{exp}:{signal}')
         res.set_cookie('admission',value,path='/',httponly=True,secure=not self.sec.dev,samesite='Strict',max_age=1800)
         return res
     def reply(self,status,data):
@@ -377,7 +379,8 @@ class App:
             if not post and p in ('/api/vote','/api/admit'):return self.reply(405,{'error':'method not allowed'})
             if req.headers.get('Sec-Fetch-Site')=='cross-site':raise PermissionError()
             client,cookie=self.identity(req);admitted_session=self.admission(req,client,group)
-            guest=not admitted_session
+            guest=admitted_session is None
+            vote_group=device_group(group,admitted_session)
             if p not in ('/api/state','/api/admit') and guest:return self.reply(403,{'error':'接続認証が必要です','admissionRequired':True})
             limits={'/api/admit':(3,.1),'/api/events':(8,.5),'/api/state':(15,4),'/api/search':(15,3),'/api/history':(10,1),'/api/vote':(6,.5)}
             if not sec.allow((group,'all'),120,20,guest=guest) or not sec.allow((group,p),*limits[p],guest=guest):raise Busy()
@@ -397,34 +400,35 @@ class App:
                 b=await asyncio.wait_for(req.json(),timeout=3)
                 if p=='/api/admit':
                     if not isinstance(b,dict) or not isinstance(b.get('token'),str) or not 1<=len(b['token'])<=2048:raise ValueError('invalid token')
+                    signal=digest(self.g.secret,'device-signal',canonical_device_signal(b.get('fingerprint')))
                     if not sec.allow_global(p,*self.global_limits[p]):raise Busy()
-                    await h.admit(group,ip,b['token']);return self.cookie(self.grant(self.reply(200,{'ok':True}),client,group),cookie)
+                    await h.admit(group,ip,b['token']);return self.cookie(self.grant(self.reply(200,{'ok':True}),client,group,signal),cookie)
                 if not isinstance(b,dict) or type(b.get('attempt')) is not int or not 1<=b['attempt']<=2**53-1 or not isinstance(b.get('id'),str):raise ValueError('invalid vote')
                 attempt=b['attempt'];word=b['id']
                 if not 1<=len(word)<=2048:raise ValueError('invalid word')
                 if h.common.get('maintenance') or h.common['phase']!='vote' or h.common['attempt']!=attempt or now()>=h.common['deadline']:raise ValueError('受付終了')
                 if client in h.votes:raise ValueError('投票済みです')
-                if h.ipkey(group) in h.ips:raise ValueError('このIPアドレスからは投票済みです')
-                if group in h.pending_groups or client in h.pending_clients:raise Busy()
+                if h.blocked(vote_group):raise ValueError('この端末からは投票済みです')
+                if vote_group in h.pending_groups or client in h.pending_clients:raise Busy()
                 token=b.get('token')
                 if sec.enabled and (not isinstance(token,str) or not 1<=len(token)<=2048):raise web.HTTPForbidden(text='認証に失敗しました。もう一度お試しください')
                 if not sec.allow_global(p,*self.global_limits[p]):h.impairment();raise Busy()
-                res=self.reply(200,await h.vote(client,attempt,word,group,ip,token))
+                res=self.reply(200,await h.vote(client,attempt,word,vote_group,ip,token))
             elif p=='/api/events' and req.method=='GET':
                 if not sec.allow_global(p,*self.global_limits[p]):raise Busy()
                 network=sec.stream_group(ip)
                 if network!=group and not sec.allow((network,'sse-network'),8,.5):raise Busy()
-                return await self.events(req,client,group,cookie,network)
+                return await self.events(req,client,vote_group,cookie,network)
             elif p=='/api/state':
-                if not sec.allow_global(p if admitted_session else 'guest-state',*(self.global_limits[p] if admitted_session else (400,200))):raise Busy()
-                if not admitted_session:return self.cookie(self.reply(200,{'admissionRequired':True,'turnstileSiteKey':sec.sitekey}),cookie)
+                if not sec.allow_global(p if not guest else 'guest-state',*(self.global_limits[p] if not guest else (400,200))):raise Busy()
+                if guest:return self.cookie(self.reply(200,{'admissionRequired':True,'turnstileSiteKey':sec.sitekey}),cookie)
                 h.prune()
-                if group not in h.groups:
-                    if h.load_level()>=2 and group not in h.fallback:raise Busy()
-                    if group not in h.fallback and len(h.fallback)>=h.max_fallback:raise Busy()
-                    h.fallback[group]=time.monotonic()+15;h.fallback.move_to_end(group)
+                if vote_group not in h.groups:
+                    if h.load_level()>=2 and vote_group not in h.fallback:raise Busy()
+                    if vote_group not in h.fallback and len(h.fallback)>=h.max_fallback:raise Busy()
+                    h.fallback[vote_group]=time.monotonic()+15;h.fallback.move_to_end(vote_group)
                 if not h.common.get('maintenance') and now()>=h.common['deadline']:raise Busy()
-                res=self.reply(200,h.data(client,group))
+                res=self.reply(200,h.data(client,vote_group))
             elif p=='/api/search':
                 q=req.query.get('q','');a=int(req.query.get('attempt','0'))
                 if len(q)>512 or not 1<=a<=2**53-1:raise ValueError('invalid search')
@@ -445,7 +449,7 @@ class App:
             return self.reply(429,{'error':'アクセスが多すぎます。少し時間をおいてください'})
         except PermissionError:return self.reply(403,{'error':'forbidden'})
         except web.HTTPForbidden as e:return self.reply(403,{'error':e.text})
-        except ValueError as e:return self.reply(400,{'error':str(e) if str(e) in ('受付終了','投票済みです','このIPアドレスからは投票済みです','投票できない単語です','認証をやり直してください') else '入力が無効です'})
+        except ValueError as e:return self.reply(400,{'error':str(e) if str(e) in ('受付終了','投票済みです','この端末からは投票済みです','投票できない単語です','認証をやり直してください') else '入力が無効です'})
         except (KeyError,TypeError,OverflowError,asyncio.TimeoutError):return self.reply(400,{'error':'入力が無効です'})
         except (ConnectionError,asyncio.CancelledError):raise
         except Exception:h.metrics['http_5xx']+=1;logging.exception('request failed');return self.reply(500,{'error':'server error'})
