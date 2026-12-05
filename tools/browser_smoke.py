@@ -219,7 +219,7 @@ def run(engine,executable=None):
                 # Simulate successive opening events with a long, paginated history.
                 archive=context.new_page()
                 archive.add_init_script("""window.EventSource=class extends EventTarget {
-                    constructor(){super();window.testHistoryStream=this;}
+                    constructor(){super();window.testHistoryStream=this;document.documentElement.dataset.testStreamReady='true';}
                     close(){}
                 };""")
                 clock=int(time.time()*1000)
@@ -235,7 +235,7 @@ def run(engine,executable=None):
                 archive.route('**/api/state',lambda route:route.fulfill(json=initial))
                 archive.route('**/api/history?*',archive_fixture)
                 archive.goto(base+'/')
-                archive.wait_for_function('!!window.testHistoryStream')
+                expect(archive.locator('html')).to_have_attribute('data-test-stream-ready','true',timeout=10000)
                 archive.locator('#history-trigger').click()
                 expect(archive.locator('#archive-list li')).to_have_count(100)
                 archive.locator('#archive-more').click()
@@ -276,20 +276,20 @@ def run(engine,executable=None):
                     else:route.continue_()
                 auth.route('**/api/state',require_admission)
                 auth.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
-                auth.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');return 1},remove(){}};"))
+                auth.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');document.documentElement.dataset.testAdmissionReady='true';return 1},remove(){}};"))
                 auth.goto(base+'/',wait_until='domcontentloaded')
                 expect(auth.locator('#loading-status')).to_contain_text('接続中',timeout=10000)
                 expect(auth.locator('#initial-loading')).to_be_visible()
                 expect(auth.locator('#admission-loading')).to_be_hidden()
                 expect(auth.locator('#notice')).to_be_hidden()
-                auth.wait_for_function("typeof window.finishMockAdmission==='function'")
-                auth.evaluate("window.finishMockAdmission()")
+                expect(auth.locator('html')).to_have_attribute('data-test-admission-ready','true',timeout=15000)
+                auth.evaluate("() => window.finishMockAdmission()")
                 expect(auth.locator('#initial-loading')).to_be_hidden(timeout=10000)
                 auth.close()
                 # Re-authentication while the game is visible must use only the inline status.
                 reconnect=context.new_page()
                 reconnect.add_init_script("""window.EventSource=class extends EventTarget {
-                    constructor(){super();window.testReconnectStream=this;}
+                    constructor(){super();window.testReconnectStream=this;document.documentElement.dataset.testStreamReady='true';}
                     close(){}
                 };""")
                 admission_needed=[False]
@@ -297,18 +297,18 @@ def run(engine,executable=None):
                     route.fulfill(json={'admissionRequired':True,'turnstileSiteKey':'test'} if admission_needed[0] else {**initial,'serverTime':int(time.time()*1000),'deadline':int(time.time()*1000)+120000})
                 reconnect.route('**/api/state',reconnect_state)
                 reconnect.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
-                reconnect.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');return 1},remove(){}};"))
+                reconnect.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');document.documentElement.dataset.testAdmissionReady='true';return 1},remove(){}};"))
                 reconnect.goto(base+'/')
-                reconnect.wait_for_function('!!window.testReconnectStream')
+                expect(reconnect.locator('html')).to_have_attribute('data-test-stream-ready','true',timeout=10000)
                 expect(reconnect.locator('#play')).to_be_visible()
                 admission_needed[0]=True
-                reconnect.evaluate('window.testReconnectStream.onerror()')
-                reconnect.wait_for_function("typeof window.finishMockAdmission==='function'")
+                reconnect.evaluate('() => window.testReconnectStream.onerror()')
+                expect(reconnect.locator('html')).to_have_attribute('data-test-admission-ready','true',timeout=15000)
                 expect(reconnect.locator('#notice')).to_have_text('接続中…')
                 expect(reconnect.locator('#admission-loading')).to_be_hidden()
                 expect(reconnect.locator('#initial-loading')).to_be_hidden()
                 admission_needed[0]=False
-                reconnect.evaluate("window.finishMockAdmission()")
+                reconnect.evaluate("() => window.finishMockAdmission()")
                 expect(reconnect.locator('#notice')).not_to_have_text('接続中…',timeout=10000)
                 reconnect.close()
                 print(engine.name,'browser flow passed',flush=True)
