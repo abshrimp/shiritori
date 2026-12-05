@@ -1,12 +1,13 @@
 """SSH-only operator CLI. No public administration endpoints."""
-import argparse, json, os, pathlib, sqlite3, sys, time, shutil, secrets
+import argparse, json, os, pathlib, sqlite3, sys, time, shutil, secrets, tempfile
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from app.server import parse_start_at, now
 from app.import_dictionary import norm
 from app.operations import control, trim_operator_log
 from app.instance_lock import acquire
-from app.release_activation import file_generation, state_generation
+from app.release_activation import file_generation, state_generation, fsync_directory, table_exists
+from app.custom_dictionary import stage as stage_custom, list_words, inherit
 from app.archive_index import initialize_archive
 from app.update_dictionary import download, refresh
 from tools.backup import copy_db
@@ -52,7 +53,19 @@ def main():
         a=sp.add_parser(n);a.add_argument('value')
     sp.add_parser('doctor');sp.add_parser('storage');a=sp.add_parser('rotate-key');a.add_argument('--confirm',required=True);a=sp.add_parser('purge');a.add_argument('round',type=int);a.add_argument('--confirm',required=True);a=sp.add_parser('reset');a.add_argument('--confirm',required=True)
     a=sp.add_parser('find-word');a.add_argument('word');sp.add_parser('status');sp.add_parser('blocked');sp.add_parser('audit');sp.add_parser('refresh-dictionary');a=sp.add_parser('reload-dictionary');a.add_argument('--archive',type=pathlib.Path);sp.add_parser('rollback-dictionary');a=sp.add_parser('redact-history');a.add_argument('round',type=int);a=sp.add_parser('export');a.add_argument('table',choices=['history','round_results','round_candidates']);a.add_argument('output',type=pathlib.Path)
+    for name in ('add-word','remove-word'):
+        a=sp.add_parser(name);a.add_argument('word');a.add_argument('reading')
+    sp.add_parser('custom-words')
     args=p.parse_args();data=args.data.resolve();action=args.action
+    if action in ('add-word','remove-word'):
+        print(json.dumps(stage_custom(data,action,args.word,args.reading),ensure_ascii=False,indent=2));return
+    if action=='custom-words':
+        result={'active':list_words(data/'dictionary.sqlite3')}
+        pending=data/'dictionary.sqlite3.pending'
+        try:result['pending']=list_words(pending)
+        except sqlite3.OperationalError:
+            if pending.exists():raise
+        print(json.dumps(result,ensure_ascii=False,indent=2));return
     if action in ('pause','resume','announce','block','unblock','block-word','unblock-word','block-reading','unblock-reading'):
         if len(getattr(args,'message',''))>300 or len(getattr(args,'id',''))>2048:raise ValueError('input too long')
         return change(data,args)
@@ -121,7 +134,17 @@ def main():
                 active=state_generation(db)
             if file_generation(src)!=active or file_generation(previous)!=active:
                 raise RuntimeError('Cannot roll back across a release migration; restore a matching state/dictionary backup pair')
-            copy_db(previous,pending);pending.chmod(0o600);print('Rollback staged for the next round boundary')
+            with tempfile.TemporaryDirectory(prefix='.rollback-',dir=data) as td:
+                draft=pathlib.Path(td)/'dictionary.sqlite3'
+                copy_db(previous,draft)
+                with closing(sqlite3.connect(draft)) as db:
+                    db.execute('ATTACH DATABASE ? AS lex',(src.as_uri()+'?mode=ro',))
+                    with db:inherit(db)
+                    if db.execute('PRAGMA main.quick_check').fetchone()[0]!='ok':raise ValueError('Invalid rollback dictionary')
+                draft.chmod(0o600)
+                with draft.open('rb') as f:os.fsync(f.fileno())
+                os.link(draft,pending);fsync_directory(data)
+            print('Rollback staged for the next round boundary; manual registrations preserved')
         finally:
             if update_lock is not None:os.close(update_lock)
             os.close(state_lock)
@@ -151,7 +174,11 @@ def main():
                 for table in ('blocked_words','blocked_spellings','blocked_readings'):
                     for row in db.execute('SELECT * FROM '+table+' ORDER BY 1'):print(json.dumps({'table':table,'value':row[0]},ensure_ascii=False))
             elif action=='audit':
-                for row in db.execute('SELECT * FROM operator_log ORDER BY rowid DESC LIMIT 100'):print(json.dumps(row,ensure_ascii=False))
+                logs=[tuple(row) for row in db.execute('SELECT * FROM operator_log ORDER BY rowid DESC LIMIT 100')]
+                with closing(sqlite3.connect((data/'dictionary.sqlite3').as_uri()+'?mode=ro',uri=True)) as lex:
+                    if table_exists(lex,'main','custom_word_log'):
+                        logs.extend((at,action,json.dumps([word,reading],ensure_ascii=False)) for at,action,word,reading in lex.execute('SELECT at,action,word,reading FROM custom_word_log ORDER BY rowid DESC LIMIT 100'))
+                for row in sorted(logs,key=lambda r:r[0],reverse=True)[:100]:print(json.dumps(row,ensure_ascii=False))
             elif action=='export':
                 db.row_factory=sqlite3.Row
                 with args.output.open('x',encoding='utf-8') as out:

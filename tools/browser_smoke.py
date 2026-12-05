@@ -103,8 +103,19 @@ def run(engine,executable=None):
                         assert abs(box['width']-size)<1 and abs(box['height']-size)<1,(width,selector,box)
                         assert box['x']>=0 and box['x']+box['width']<=width,(width,selector,box)
                 # Desktop manual choice survives mobile mode, which always follows the OS.
-                page.set_viewport_size({'width':1280,'height':844});page.locator('#theme-toggle').click()
+                page.set_viewport_size({'width':1280,'height':844})
+                page.emulate_media(reduced_motion='no-preference')
+                assert page.locator('body').evaluate("(el)=>getComputedStyle(el).transitionDuration")=='0.26s'
+                assert page.locator('.moon-icon').evaluate("(el)=>getComputedStyle(el).opacity")=='1'
+                page.locator('#theme-toggle').click()
                 expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                page.wait_for_function("() => getComputedStyle(document.body).backgroundColor==='rgb(16, 16, 16)' && getComputedStyle(document.querySelector('.moon-icon')).opacity==='0' && getComputedStyle(document.querySelector('.sun-icon')).opacity==='1'",timeout=5000)
+                page.locator('#theme-toggle').click()
+                page.wait_for_function("() => getComputedStyle(document.body).backgroundColor==='rgb(64, 88, 214)' && getComputedStyle(document.querySelector('.moon-icon')).opacity==='1' && getComputedStyle(document.querySelector('.sun-icon')).opacity==='0'",timeout=5000)
+                page.emulate_media(reduced_motion='reduce')
+                page.locator('#theme-toggle').click()
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                assert page.locator('body').evaluate("(el)=>getComputedStyle(el).transitionDuration")=='0s'
                 page.set_viewport_size({'width':390,'height':844})
                 expect(page.locator('#theme-toggle')).to_be_hidden()
                 expect(page.locator('html')).to_have_attribute('data-theme','light')
@@ -124,6 +135,18 @@ def run(engine,executable=None):
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
                 assert page.evaluate("""() => ['.search','#query','#prefix','.field-label','.field-label svg','.archive-search','.archive-search svg','#archive-query'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='text')""")
                 assert page.evaluate("""() => ['.clock','.clock-ring','#progress','#letter','#seconds','.clock-label','.notice','.next-placeholder'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
+                # Check actual hit targets, not only the declared cursor on elements.
+                assert page.evaluate("""() => {
+                    const regions=[['.search-btn','pointer'],['#submit','pointer'],['#status-switch','pointer'],['#prefix','text'],['#query','text'],['#letter','default']];
+                    return regions.every(([selector,cursor])=>{
+                        const el=document.querySelector(selector),r=el.getBoundingClientRect();
+                        return [.25,.5,.75].every(f=>{
+                            const x=r.left+r.width*f,y=r.top+r.height/2;
+                            const hit=document.elementFromPoint(x,y);
+                            return hit && getComputedStyle(hit).cursor===cursor;
+                        });
+                    });
+                }""")
                 page.locator('#prefix').click()
                 expect(page.locator('#query')).to_be_focused()
                 assert page.locator('#history-trigger').bounding_box()['height']>=40
@@ -180,14 +203,17 @@ def run(engine,executable=None):
                 assert page.locator('.search-btn').evaluate("(el)=>getComputedStyle(el,'::after').cursor")=='pointer'
                 assert page.locator('.candidate-loading').evaluate('(el)=>getComputedStyle(el).cursor')=='default'
                 assert page.locator('.candidate-loading').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
+                page.wait_for_function("() => getComputedStyle(document.querySelector('.search-btn svg')).opacity==='0' && getComputedStyle(document.querySelector('.search-btn'),'::after').opacity==='1'",timeout=5000)
                 release()
                 expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
                 assert page.evaluate("""() => [...document.querySelectorAll('button,button *')].every(el=>getComputedStyle(el).cursor==='pointer')""")
                 expect(page.locator('#options')).to_have_attribute('aria-busy','false')
                 expect(page.locator('.candidate-loading')).to_have_count(0)
+                page.wait_for_function("() => getComputedStyle(document.querySelector('.search-btn svg')).opacity==='1' && getComputedStyle(document.querySelector('.search-btn'),'::after').opacity==='0'",timeout=5000)
                 release=hold_request('**/api/vote',lambda:page.locator('#submit').click())
                 expect(page.locator('#submit')).to_have_attribute('aria-busy','true')
-                expect(page.locator('#submit-label')).to_be_hidden()
+                page.wait_for_function("() => getComputedStyle(document.querySelector('#submit-label')).opacity==='0'",timeout=5000)
+                assert page.locator('#submit-label').evaluate("(el)=>getComputedStyle(el).display")!='none'
                 expect(page.locator('#submit')).to_have_attribute('aria-label','投票を送信中…')
                 assert page.locator('#submit').evaluate("el=>getComputedStyle(el,'::before').display")=='block'
                 expect(page.locator('#submit')).to_be_disabled()
@@ -196,6 +222,7 @@ def run(engine,executable=None):
                 expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
                 expect(page.locator('#submit-label')).to_be_visible()
                 expect(page.locator('#submit')).to_have_attribute('aria-busy','false')
+                page.wait_for_function("() => getComputedStyle(document.querySelector('#submit-label')).opacity==='1' && getComputedStyle(document.querySelector('#submit'),'::before').opacity==='0'",timeout=5000)
                 second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled();expect(second.locator('#announcement-dialog')).to_be_hidden()
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
@@ -224,6 +251,47 @@ def run(engine,executable=None):
                 };""")
                 clock=int(time.time()*1000)
                 initial={'revision':0,'maintenance':False,'announcement':'','cycle':1,'round':201,'attempt':201,'letter':'し','phase':'vote','deadline':clock+120000,'serverTime':clock,'voteMs':25000,'resultMs':5000,'participants':1,'voted':None,'personal':None,'ipBlocked':False,'result':None,'history':[],'turnstileSiteKey':''}
+                # Check real layout resizing with multiple results, including reduced motion.
+                motion_page=context.new_page()
+                motion_page.add_init_script("""window.EventSource=class extends EventTarget {
+                    constructor(){super();}
+                    close(){}
+                };
+                window.candidateMotions=[];
+                const animate=Element.prototype.animate;
+                Element.prototype.animate=function(frames,options){
+                    if(this.id==='options')window.candidateMotions.push(frames.map(frame=>parseFloat(frame.height)));
+                    return animate.call(this,frames,options);
+                };""")
+                motion_page.route('**/api/state',lambda route:route.fulfill(json={**initial,'serverTime':int(time.time()*1000),'deadline':int(time.time()*1000)+120000}))
+                motion_page.route('**/api/search?*',lambda route:route.fulfill(json={'options':[{'id':'j:'+str(i),'word':word,'reading':word} for i,word in enumerate(['しし','しま','しろ','しお'],1)],'message':''}))
+                motion_page.emulate_media(reduced_motion='no-preference')
+                motion_page.goto(base+'/')
+                expect(motion_page.locator('#query')).to_be_enabled(timeout=10000)
+                motion_page.locator('#query').fill('し')
+                motion_page.locator('.search-btn').click()
+                expect(motion_page.locator('#options [role=radio]')).to_have_count(4)
+                motion_page.wait_for_function("() => !document.querySelector('#options').classList.contains('is-resizing')",timeout=5000)
+                heights=motion_page.evaluate("() => window.candidateMotions")
+                assert any(end-start>100 for start,end in heights),heights
+                # Keep the existing candidate elements mounted so color transitions can run.
+                candidates=motion_page.locator('#options [role=radio]')
+                motion_page.evaluate("() => {window.firstCandidate=document.querySelector('#options [role=radio]')}")
+                candidates.nth(0).click()
+                expect(candidates.nth(0)).to_have_attribute('aria-checked','true')
+                candidates.nth(1).click()
+                expect(candidates.nth(0)).to_have_attribute('aria-checked','false')
+                expect(candidates.nth(1)).to_have_attribute('aria-checked','true')
+                assert motion_page.evaluate("() => window.firstCandidate===document.querySelector('#options [role=radio]')")
+                assert candidates.nth(1).evaluate("(el)=>getComputedStyle(el).transitionDuration.split(',')[0].trim()")=='0.14s'
+                expect(motion_page.locator('#submit-label')).to_contain_text('しま')
+                motion_page.emulate_media(reduced_motion='reduce')
+                motion_page.evaluate("() => {window.candidateMotions=[]}")
+                motion_page.locator('#query').fill('しし')
+                motion_page.locator('.search-btn').click()
+                expect(motion_page.locator('#options [role=radio]')).to_have_count(4)
+                assert motion_page.evaluate("() => window.candidateMotions")==[]
+                motion_page.close()
                 latest=[200]
                 def archive_fixture(route):
                     from urllib.parse import parse_qs,urlsplit
@@ -312,24 +380,38 @@ def run(engine,executable=None):
                     remove(){document.querySelector('#turnstile-box').replaceChildren()},
                     reset(){}
                 };"""))
+                vote_requests=[]
+                vote_auth.route('**/api/search?*',lambda route:route.fulfill(json={'options':[{'word':'しし','reading':'しし','id':'j:1'}],'message':''}))
+                def accept_mock_vote(route):
+                    vote_requests.append(route.request.post_data_json)
+                    t=int(time.time()*1000)
+                    route.fulfill(json={**initial,'turnstileSiteKey':'test','serverTime':t,'deadline':t+120000,'voted':{'word':'しし','reading':'しし','id':'j:1'}})
+                vote_auth.route('**/api/vote',accept_mock_vote)
                 vote_auth.goto(base+'/')
+                expect(vote_auth.locator('#query')).to_be_enabled(timeout=15000)
+                vote_auth.locator('#query').fill('しし')
+                vote_auth.locator('.search-btn').click()
+                expect(vote_auth.locator('#options [role=radio]')).to_have_count(1)
+                expect(vote_auth.locator('#submit')).to_be_disabled()
                 challenge=vote_auth.locator('#turnstile-box')
                 expect(challenge.get_by_role('button')).to_be_visible(timeout=15000)
                 challenge.get_by_role('button').click()
                 expect(challenge).to_be_hidden()
-                assert vote_auth.evaluate("() => turnToken")=='test-vote-token'
+                expect(vote_auth.locator('#submit')).to_be_enabled()
                 vote_auth.evaluate("() => window.expireMockVote()")
                 expect(challenge).to_have_attribute("data-mock-render","2",timeout=15000)
                 expect(challenge.get_by_role('button')).to_be_visible(timeout=15000)
-                assert vote_auth.evaluate("() => turnToken")==''
+                expect(vote_auth.locator('#submit')).to_be_disabled()
                 challenge.get_by_role('button').click()
                 expect(challenge).to_be_hidden()
                 # Resetting a spent token while voted must not expose a new challenge.
                 def vote_auth_push(data):
                     vote_auth.evaluate("(data)=>window.testVoteStream.dispatchEvent(new MessageEvent('state',{data:JSON.stringify(data)}))",data)
                 t=int(time.time()*1000)+100
-                vote_auth_push({**initial,'turnstileSiteKey':'test','serverTime':t,'deadline':t+120000,'voted':{'word':'しし','reading':'しし','id':'j:1'}})
-                vote_auth.evaluate("() => resetTurnstile()")
+                expect(vote_auth.locator('#submit')).to_be_enabled()
+                vote_auth.locator('#submit').click()
+                expect(vote_auth.locator('#submit-label')).to_contain_text('投票済み',timeout=10000)
+                assert vote_requests and vote_requests[0]['token']=='test-vote-token'
                 expect(challenge).to_be_hidden()
                 vote_auth_push({**initial,'round':202,'attempt':202,'turnstileSiteKey':'test','serverTime':t+100,'deadline':t+120000})
                 expect(challenge.get_by_role('button')).to_be_visible()

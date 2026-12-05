@@ -243,6 +243,23 @@ sudo docker compose up -d
 
 辞書手動更新（ニコニコ大百科のみ）は `sudo docker compose exec -T shiritori python tools/admin.py refresh-dictionary`。既に更新がステージされている場合は実行しないでください。ロールバックは前版を次のラウンド境界に適用するためのステージングです。
 
+### 手動辞書（単語の追加・削除）
+
+```sh
+sudo docker compose exec -T shiritori python tools/admin.py add-word '単語' 'たんご'
+sudo docker compose exec -T shiritori python tools/admin.py remove-word '単語' 'たんご'
+sudo docker compose exec -T shiritori python tools/admin.py custom-words
+sudo docker compose exec -T shiritori python tools/admin.py audit
+```
+
+追加・削除は辞書のコピーを検証してステージングし、個別票の消去後のラウンド境界で反映します。サービス停止は不要です。別の辞書更新が保留中の場合は先に反映させ、再実行してください。読みは正規化され、末尾が「ん」の語、空の表記、既存の表記・読みやJMdict別表記との重複は拒否します。
+
+手動登録は辞書内の専用テーブルに保存し、日次更新・一般度更新・Release再取得・同一世代の辞書ロールバックでも維持します。通常の辞書・状態DBのペアバックアップにも含まれます。手動語には安定したIDを割り当てるため、削除後に同じ表記と読みを再追加しても使用回数は保持されます。
+
+`custom-words` は現在の登録一覧と、保留辞書がある場合はその登録一覧を表示します。各項目の `active: false` は、後から配布辞書に同一の表記・読み（または対応する別表記）が収録されたため、手動登録を保持しつつ候補の重複を防いでいる状態です。配布辞書のIDと手動IDの使用回数は別管理です。手動語はJMdictの一般度優先対象ではありません。JMdict候補がない場合の自動採用対象にはなります。
+
+`remove-word` は手動登録のみを取り消す操作です。配布辞書に含まれる単語を除外する場合は従来の `block` / `block-word` / `block-reading` を使用してください。変更履歴は `audit` に表示されます。過去の採用履歴は変更しません。過去のバックアップを復元した場合は、その時点の登録内容に戻ります。
+
 ### 固定GitHub Releaseから辞書を再取得（無停止）
 
 この機能を含むバージョンを稼働させた状態で、ネットワーク接続可能な辞書更新コンテナから実行します。

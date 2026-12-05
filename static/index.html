@@ -25,12 +25,15 @@
 @media(min-width:701px){.mini.future{display:none}}@media(max-width:360px){.header{padding-left:18px;padding-right:18px}.vote-card{padding:18px 15px}.rank-title{font-size:18px}.rank{gap:9px}.rank-no{width:52px;height:52px}.mini{padding:8px 10px}.mini-chain{gap:8px}.count{font-size:20px}.yours{padding:4px 6px}}
 @media(prefers-reduced-motion:reduce){*,*::before{animation-duration:0s!important;transition-duration:0s!important}}
 
-/* Cursor roles: static UI, editable regions, and actionable controls.
-   Keep the whole region consistent, including icons, animated digits and disabled buttons. */
-dialog,dialog::backdrop{cursor:default}
+/* Inherit the cursor from the whole interaction region, not individual glyphs.
+   Native controls have explicit roles to avoid browser-default cursor changes. */
+html,body,dialog,dialog::backdrop{cursor:default}
+:where(.app,dialog) *,:where(.app,dialog) *::before,:where(.app,dialog) *::after{cursor:inherit}
 .search,.archive-search,.field-label,input[type="text"],input[type="search"],.legal-content,.announcement-content{cursor:text}
-button,button *,a[href],a[href] *{cursor:pointer}
-/* History connectors are decorative, not part of the clickable word. */
+.status-switch,button,a[href]{cursor:pointer}
+button *,a[href] *{cursor:inherit}
+button svg,a[href] svg,.field-label svg,.archive-search svg{pointer-events:none}
+/* Decorative connectors must never extend the hit area of a linked word. */
 .word::after,.mini::before,.mini::after,.next-placeholder::before{pointer-events:none}
 
 /* Rounded, bold lettering matching the reference. */
@@ -41,9 +44,9 @@ button,button *,a[href],a[href] *{cursor:pointer}
 .search input{height:100%;line-height:normal;padding:0;display:block;align-self:center;appearance:none;-webkit-appearance:none}.search input:placeholder-shown{font-size:20px}
 
 /* The rankings occupy their final positions from the start, but reveal from third to first. */
-.rank,.rank:nth-child(2),.rank:nth-child(3){animation:none;opacity:0;transform:translateY(15px) scale(.98);visibility:hidden;transition:opacity .4s ease,transform .4s cubic-bezier(.2,.75,.25,1),visibility 0s;--reveal-fill:0}
+.rank,.rank:nth-child(2),.rank:nth-child(3){animation:none;opacity:0;transform:translateY(15px) scale(.98);visibility:hidden;transition:opacity .4s ease,transform .4s cubic-bezier(.2,.75,.25,1),visibility 0s,background-color .26s ease,color .26s ease;--reveal-fill:0}
 .rank.revealed{opacity:1;transform:translateY(0) scale(1);visibility:visible}
-.rank::before{animation:none;transform:scaleX(var(--reveal-fill));transition:opacity .35s ease}
+.rank::before{animation:none;transform:scaleX(var(--reveal-fill));transition:opacity .35s ease,background-color .26s ease}
 .rank.winner{background:#4b60ce;color:white;transition:opacity .4s ease,transform .4s cubic-bezier(.2,.75,.25,1),background .35s ease,color .35s ease,box-shadow .35s ease}
 .rank.winner::before{display:block;opacity:1}.winner-confirmed .rank.winner::before{opacity:0}.rank.winner .rank-no{color:var(--blue)}.rank.winner .rank-word small{color:#e0e5ff}
 .winner-confirmed .rank.winner{background:var(--yellow);color:var(--ink);box-shadow:0 0 0 4px #ffd43b44;animation:confirm-winner .5s ease both}
@@ -57,9 +60,13 @@ button,button *,a[href],a[href] *{cursor:pointer}
 @media(prefers-reduced-motion:reduce){.rank,.results .side{transition:none!important;transform:none!important}.winner-confirmed .rank.winner{animation:none!important}}
 
 /* Theme: preserve the white playing cards and yellow highlights. */
-.theme-toggle{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.16);color:white;padding:0;transition:background .15s ease}.theme-toggle:hover{background:rgba(255,255,255,.27)}.theme-toggle svg{width:18px;height:18px}.theme-toggle .sun-icon{display:none}
+.theme-toggle{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.16);color:white;padding:0;transition:background .15s ease}.theme-toggle:hover{background:rgba(255,255,255,.27)}.theme-toggle svg{grid-area:1/1;width:18px;height:18px;transition:opacity .20s ease,transform .24s cubic-bezier(.2,.7,.3,1)}.theme-toggle .moon-icon{opacity:1;transform:rotate(0) scale(1)}.theme-toggle .sun-icon{opacity:0;transform:rotate(-35deg) scale(.75)}
 :root[data-theme="dark"]{--blue:#101010;--ink:#181818;--muted:#777;--pale:#f1f1f1;--line:#e4e4e4}
-[data-theme="dark"] .theme-toggle .sun-icon{display:block}[data-theme="dark"] .theme-toggle .moon-icon{display:none}
+[data-theme="dark"] .theme-toggle .sun-icon{opacity:1;transform:rotate(0) scale(1)}[data-theme="dark"] .theme-toggle .moon-icon{opacity:0;transform:rotate(35deg) scale(.75)}
+body{transition:background-color .26s ease}
+.logo,.letter,.word,.word small,.next-placeholder,.field-label,.search,.prefix,.search input,.search input::placeholder,.option small,.result-sub,.rank-word small,.mini,.history-card,.history-label,.notice,.personal-label,.personal-note,.personal-result,.empty-tally,.history-dialog{transition:background-color .26s ease,color .26s ease,border-color .26s ease,outline-color .26s ease,box-shadow .26s ease}
+.next-placeholder::before,.mini::before,.mini::after,.word::after{transition:background-color .26s ease}
+@media(prefers-reduced-motion:reduce){.theme-toggle svg,body,.next-placeholder::before,.mini::before,.mini::after,.word::after{transition:none!important}}
 [data-theme="dark"] button:focus-visible,[data-theme="dark"] input:focus-visible{outline-color:#888}
 [data-theme="dark"] .word.faded{background:#c8c8c8;color:#333}
 [data-theme="dark"] .letter{box-shadow:0 3px 0 #0002}
@@ -105,7 +112,7 @@ button,button *,a[href],a[href] *{cursor:pointer}
 /* Align the hash optically with the round number. */
 .hash{display:grid;place-items:center;line-height:1;transform:translateY(-1px)}
 /* A short entrance on return from results, without delaying the next round. */
-.play.round-enter{animation:round-enter .24s cubic-bezier(.2,.7,.3,1) both}
+.play.round-enter{animation:round-enter .36s cubic-bezier(.2,.7,.3,1) both}
 @keyframes round-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.play.round-enter{animation:none}}
 
@@ -171,7 +178,7 @@ button,button *,a[href],a[href] *{cursor:pointer}
 @media(min-width:701px){.meta .pill{height:34px}}
 .status-switch>.status-outgoing{position:absolute;left:0;top:50%;transform:translateY(-50%);pointer-events:none}
 /* Fade the opening screen in when it becomes visible, matching the return transition. */
-.results:not([hidden]){animation:round-enter .24s cubic-bezier(.2,.7,.3,1) both}
+.results:not([hidden]){animation:round-enter .36s cubic-bezier(.2,.7,.3,1) both}
 @media(prefers-reduced-motion:reduce){.results:not([hidden]){animation:none}}
 /* Align the label, digit reel and unit independently on one centerline. */
 #opening .opening-label,#opening .opening-unit{display:block;line-height:1.24;flex:none}
@@ -222,7 +229,6 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 .countdown-digit{display:block;transform:translateY(-1px)}
 /* Central timer: optical alignment with the clock icon. */
 .clock-label #seconds{position:relative;top:-0.5px;line-height:1.1}
-.cycle-note{margin-left:auto;font-size:11px;font-weight:600;opacity:.72;white-space:nowrap;letter-spacing:0}.cycle-note[hidden]{display:none}
 .initial-loading{flex:1;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:32px 20px;color:white;text-align:center}.initial-loading p{margin:0;font-size:13px;font-weight:700;letter-spacing:.06em;opacity:.9}.loading-ring{width:64px;height:64px;border:4px solid #ffffff35;border-top-color:var(--yellow);border-radius:50%;animation:loading-spin 1s linear infinite}.app.is-loading #round,.app.is-loading #people-count{display:inline-block;width:1.5em;height:.8em;border-radius:5px;background:#ffffff60;color:transparent;animation:loading-pulse 1.4s ease-in-out infinite}
 @keyframes loading-spin{to{transform:rotate(360deg)}}@keyframes loading-pulse{50%{opacity:.4}}
 @media(prefers-reduced-motion:reduce){.loading-ring,.app.is-loading #round,.app.is-loading #people-count{animation:none}}
@@ -237,14 +243,26 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 @keyframes feedback-opacity{from{opacity:0}to{opacity:1}}
 @keyframes feedback-spin{to{transform:rotate(360deg)}}
 .busy-inline{display:flex;align-items:center;justify-content:center;gap:8px}
-.busy-inline::before,.notice.is-busy::before,.archive-loading::before,.submit.is-busy::before,.search-btn.is-busy::after{content:"";display:block;flex:none;width:1em;height:1em;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:feedback-spin .75s linear infinite,feedback-opacity .14s ease both}
+.busy-inline::before,.notice.is-busy::before,.archive-loading::before{content:"";display:block;flex:none;width:1em;height:1em;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:feedback-spin .75s linear infinite,feedback-opacity .14s ease both}
 .initial-loading,.launch-wait:not([hidden]),.busy-inline,.archive-loading,.admission-loading:not([hidden]),.feedback-in{animation:feedback-in .16s ease both}
 .candidate-loading{min-height:59px;grid-column:1/-1;color:var(--muted);font-size:13px;font-weight:700}
-.search-btn{position:relative}.search-btn.is-busy svg,.submit.is-busy svg,.submit.is-busy #submit-label{display:none}
-.search-btn.is-busy::after{width:20px;height:20px}
-.submit.is-busy::before{width:24px;height:24px}
+/* Keep the normal and busy layers mounted so both directions can crossfade. */
+.options{flex:none;align-content:start;grid-auto-rows:max-content}.options.is-resizing{overflow:clip}
+.search-btn{position:relative}
+@media(min-width:701px){.submit{position:relative}}
+.option,.radio{transition:background-color .14s ease,border-color .14s ease,color .14s ease}
+.search-btn{transition:opacity .24s ease,background-color .26s ease,color .26s ease}
+.submit{transition:opacity .18s ease}
+.search-btn svg{transition:opacity .22s ease,transform .28s cubic-bezier(.2,.7,.3,1)}
+.submit svg,.submit #submit-label{transition:opacity .16s ease,transform .20s cubic-bezier(.2,.7,.3,1)}
+.search-btn.is-busy svg,.submit.is-busy svg,.submit.is-busy #submit-label{opacity:0;transform:scale(.88)}
+.search-btn::after,.submit::before{content:"";display:block;position:absolute;inset:0;margin:auto;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;opacity:0;pointer-events:none;transition:opacity .22s ease;animation:feedback-spin .85s linear infinite;animation-play-state:paused}
+.search-btn::after{width:20px;height:20px}
+.submit::before{width:24px;height:24px;transition-duration:.16s}
+.search-btn.is-busy::after,.submit.is-busy::before{opacity:1;animation-play-state:running}
 .submit.is-busy{opacity:.85}
-.search-btn:not(.is-busy) svg,.submit:not(.is-busy) svg,#submit-label,#archive-count:not(.archive-loading){animation:feedback-opacity .16s ease both}
+#archive-count:not(.archive-loading){animation:feedback-opacity .16s ease both}
+.options.feedback-in{animation-duration:.28s}
 .notice.feedback-in{animation:feedback-in .16s ease both}
 .archive-loading{display:inline-flex;align-items:center;gap:7px}
 .archive-loading::before{width:13px;height:13px}
@@ -253,7 +271,8 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 .turnstile-box iframe{animation:feedback-opacity .16s ease both}
 @media(prefers-reduced-motion:reduce){
  .initial-loading,.launch-wait:not([hidden]),.busy-inline,.archive-loading,.admission-loading:not([hidden]),.feedback-in,.turnstile-box iframe,.search-btn:not(.is-busy) svg,.submit:not(.is-busy) svg,#submit-label,#archive-count:not(.archive-loading),.notice.feedback-in{animation:none}
- .busy-inline::before,.notice.is-busy::before,.archive-loading::before,.submit.is-busy::before,.search-btn.is-busy::after{animation:none}
+ .busy-inline::before,.notice.is-busy::before,.archive-loading::before,.submit::before,.search-btn::after{animation:none}
+ .option,.radio,.search-btn,.submit,.search-btn svg,.submit svg,.submit #submit-label,.search-btn::after,.submit::before{transition:none}
 }
 /* Suppress mobile rubber-band scrolling, pull-to-refresh and scroll chaining. Keep native scrolling. */
 @media (max-width:700px), (pointer:coarse){
@@ -290,7 +309,7 @@ button:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offs
 </main>
 <main class="play" id="play" hidden>
 <div class="chain"><div class="chain-inner"><div class="past" id="past"></div><div class="clock" aria-label="残り時間"><svg class="clock-ring" viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="47.5"/><circle id="progress" class="progress" cx="50" cy="50" r="47.5" pathLength="100"/></svg><div class="letter" id="letter">–</div><div class="clock-label"><svg><use href="#clock"/></svg><span id="seconds">–</span></div></div><div class="next-placeholder"><svg><use href="#pencil"/></svg>次の1語</div></div></div>
-<section class="vote-card" aria-label="言葉を投票"><label class="field-label" for="query"><svg><use href="#pencil"/></svg><span id="field-label">次の言葉を入力</span><span class="cycle-note" id="cycle-note" hidden></span></label><form class="search" id="search-form"><span class="prefix" id="prefix">–</span><input id="query" type="text" disabled value="" placeholder="ひらがなで入力" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="submit" class="search-btn" aria-label="検索" disabled><svg><use href="#search"/></svg></button></form><div class="options" id="options" role="radiogroup" aria-label="候補"></div><button class="submit" id="submit" disabled><svg><use href="#send"/></svg><span id="submit-label">言葉を選択してください</span></button><div class="turnstile-box" id="turnstile-box" hidden></div><div class="notice" id="notice" role="status" aria-live="polite">接続中…</div></section>
+<section class="vote-card" aria-label="言葉を投票"><label class="field-label" for="query"><svg><use href="#pencil"/></svg><span id="field-label">次の言葉を入力</span></label><form class="search" id="search-form"><span class="prefix" id="prefix">–</span><input id="query" type="text" disabled value="" placeholder="ひらがなで入力" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="submit" class="search-btn" aria-label="検索" disabled><svg><use href="#search"/></svg></button></form><div class="options" id="options" role="radiogroup" aria-label="候補"></div><button class="submit" id="submit" disabled><svg><use href="#send"/></svg><span id="submit-label">言葉を選択してください</span></button><div class="turnstile-box" id="turnstile-box" hidden></div><div class="notice" id="notice" role="status" aria-live="polite">接続中…</div></section>
 </main>
 <main class="results" id="results" hidden><section><h2 class="result-heading"><span class="dot"></span><span id="result-title">開票中…</span></h2><div class="result-sub" id="result-sub"></div><div class="ranks" id="ranks"></div><div class="personal-result" id="personal-result" hidden aria-live="polite"><span class="personal-icon"><svg aria-hidden="true"><use href="#users"/></svg></span><div class="personal-text"><span class="personal-label">あなたの回答</span><strong class="personal-word" id="personal-word"></strong></div><div class="personal-numbers"><div class="personal-total"><span id="personal-count"></span><small>人</small></div><div class="personal-note">自分を含む</div></div></div></section><aside class="side"><div class="history-card"><div class="history-label"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#link"/></svg>しりとり <span id="history-count">1,284 語目</span></div><div class="mini-chain" id="mini-chain"></div></div><div class="up-next"><div class="next-letter" id="next-letter">み</div><div class="up-text"><span id="next-text">次は「み」から</span><small>新しいラウンドが始まります</small></div><span class="countdown" id="next-seconds"><span class="countdown-digit">5</span></span></div><div class="mobile-next"><span class="countdown" id="mobile-seconds"><span class="countdown-digit">5</span></span><span id="mobile-next-text">次のラウンドは「み」から</span></div></aside></main>
 <div id="admission-loading" class="admission-loading busy-inline" role="status" hidden>接続中…</div><div id="admission-box" class="turnstile-box" role="status" hidden></div><noscript><style>#initial-loading{display:none!important}</style><p class="noscript-message">全人類しりとりをプレイするにはJavaScriptを有効にしてください。</p></noscript><footer class="site-footer"><span class="copyright">© <a href="https://x.com/s__hrimp" target="_blank" rel="noopener noreferrer">えび</a></span><a href="/privacy" data-legal="privacy-policy" aria-haspopup="dialog">プライバシーポリシー</a><a href="/terms" data-legal="terms-of-service" aria-haspopup="dialog">利用規約</a></footer>
@@ -601,7 +620,7 @@ function convertQuery(final=false){
  const raw=queryInput.value,converted=toHiragana(raw,final);
  if(raw!==converted){const start=queryInput.selectionStart,end=queryInput.selectionEnd;queryInput.value=converted;if(start!==null&&end!==null)queryInput.setSelectionRange(Math.min(converted.length,toHiragana(raw.slice(0,start),final).length),Math.min(converted.length,toHiragana(raw.slice(0,end),final).length));}
 }
-function clearQuerySelection(){if(!voted&&!posting){++searchVersion;setSearchBusy(false);options=[];candidatePage=0;selection=null;drawOptions([]);$('options').replaceChildren();}}
+function clearQuerySelection(){if(!voted&&!posting){++searchVersion;setSearchBusy(false);options=[];candidatePage=0;selection=null;drawOptions([],false);}}
 const tail=s=>{let x=s.replace(/ー+$/,'').slice(-1);return ({ゃ:'や',ゅ:'ゆ',ょ:'よ',っ:'つ',ぁ:'あ',ぃ:'い',ぅ:'う',ぇ:'え',ぉ:'お',ゎ:'わ',ゕ:'か',ゖ:'け'})[x]||x};
 function make(tag,cls,txt){const e=document.createElement(tag);e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
 
@@ -681,14 +700,31 @@ const CANDIDATE_PAGE_SIZE=8;let searchVersion=0,searching=false;
 const searchButton=document.querySelector('.search-btn');
 function syncSearchControls(){const disabled=phase!=='vote'||!connected||!!voted||ipBlocked||posting||Date.now()+clockOffset>=deadline;queryInput.disabled=disabled;searchButton.disabled=disabled||searching;}
 function setSearchBusy(busy){searching=busy;searchButton.classList.toggle('is-busy',busy);searchButton.setAttribute('aria-busy',String(busy));searchButton.setAttribute('aria-label',busy?'候補を検索中':'検索');$('options').setAttribute('aria-busy',String(busy));syncSearchControls();refreshVoteButton();}
+// Animate the candidate region's real layout height, not a scaled copy of its contents.
+let candidateResize=null;
+function beginCandidateResize(animate=true){
+ const el=$('options'),previous=el.getBoundingClientRect().height;
+ if(candidateResize){candidateResize.cancel();candidateResize=null;}
+ el.classList.remove('is-resizing');
+ return ()=>{
+  if(!animate||matchMedia('(prefers-reduced-motion: reduce)').matches||!el.animate||!el.getClientRects().length)return;
+  const next=el.getBoundingClientRect().height;
+  if(Math.abs(next-previous)<1)return;
+  el.classList.add('is-resizing');
+  const motion=el.animate([{height:previous+'px'},{height:next+'px'}],{duration:340,easing:'cubic-bezier(.22,.75,.25,1)'});
+  candidateResize=motion;
+  motion.onfinish=()=>{if(candidateResize===motion){candidateResize=null;el.classList.remove('is-resizing');}};
+ };
+}
 function revealCandidates(){const el=$('options');el.classList.remove('feedback-in');void el.offsetWidth;el.classList.add('feedback-in');}
 $('options').addEventListener('animationend',e=>{if(e.target===$('options')&&e.animationName==='feedback-in')e.target.classList.remove('feedback-in');});
-function drawOptions(list){if(searching)return;const el=$('options');el.replaceChildren();if(!list.length)el.append(make('div','empty',candidateEmptyMessage));list.slice(candidatePage*CANDIDATE_PAGE_SIZE,(candidatePage+1)*CANDIDATE_PAGE_SIZE).forEach(w=>{const used=!canChoose(w);let selected=!used&&same(selection,w),b=make('button','option'+(selected?' selected':'')+(used?' used':''));b.type='button';if([...w[0]].length>7||[...displayReading(w)].length>10)b.classList.add('long-word');b.title=`${w[0]}（${w[1]}）`;b.setAttribute('role','radio');b.setAttribute('aria-checked',String(selected));b.disabled=!!voted||ipBlocked||used||posting||!connected;b.append(make('strong','',w[0]),make('small','',displayReading(w)));if(used){b.append(make('span','used-label','使用済み'));}else{let r=make('span','radio');r.innerHTML=icon('check');b.append(r);b.onclick=()=>{if(voted||ipBlocked||!canChoose(w)||phase!=='vote')return;selection=w;drawOptions(list);};}el.append(b)});if(list.length>CANDIDATE_PAGE_SIZE&&!voted){const pages=Math.ceil(list.length/CANDIDATE_PAGE_SIZE),nav=make('div','candidate-pages');for(const [label,delta] of [['前へ',-1],['次へ',1]]){const b=make('button','candidate-page-btn',label);b.type='button';b.disabled=delta<0?candidatePage===0:candidatePage>=pages-1;b.onclick=()=>{candidatePage+=delta;drawOptions(list);};if(delta<0)nav.append(b,make('span','',`${candidatePage*CANDIDATE_PAGE_SIZE+1}–${Math.min(list.length,(candidatePage+1)*CANDIDATE_PAGE_SIZE)} / ${list.length.toLocaleString('ja-JP')}件`));else nav.append(b);}el.append(nav);}refreshVoteButton();const target=voted||selection,fullLabel=posting&&!voted?'投票を送信中…':voted?`「${voted[0]}」に投票済み`:selection?`「${selection[0]}」で投票`:'言葉を選択してください';$('submit-label').textContent=posting&&!voted?fullLabel:target&&[...target[0]].length>8?(voted?'投票済み':'この言葉に投票'):fullLabel;$('submit').title=fullLabel;$('submit').setAttribute('aria-label',fullLabel);}
-async function search(){if(voted||ipBlocked||posting||searching||phase!=='vote'||!connected)return;candidatePage=0;const id=++searchVersion,a=attempt,previousSelection=selection;selection=null;options=[];setSearchBusy(true);const loading=make('div','candidate-loading busy-inline','候補を取得中…');loading.setAttribute('role','status');$('options').classList.remove('feedback-in');$('options').replaceChildren(loading);refreshVoteButton();$('submit-label').textContent='言葉を選択してください';$('submit').title='言葉を選択してください';$('submit').setAttribute('aria-label','言葉を選択してください');try{const data=await api('search?'+new URLSearchParams({q:queryInput.value,attempt:a}));if(id!==searchVersion||a!==attempt||phase!=='vote'||voted||ipBlocked||!connected)return;setSearchBusy(false);options=data.options.map(unpack);candidateEmptyMessage=data.message;window.shiritoriAnalytics?.("word_search");const selectable=options.filter(canChoose);selection=selectable.length===1?selectable[0]:selectable.find(w=>same(w,previousSelection))||null;drawOptions(options);revealCandidates();}catch(e){if(id===searchVersion&&phase==='vote'){setSearchBusy(false);selection=null;candidateEmptyMessage=e.message;drawOptions([]);revealCandidates();}}finally{if(id===searchVersion&&searching){setSearchBusy(false);drawOptions(options);revealCandidates();}}}
+function drawOptions(list,showEmpty=true,animate=true){if(searching)return;const finishResize=beginCandidateResize(animate),el=$('options');el.replaceChildren();if(!list.length&&showEmpty)el.append(make('div','empty',candidateEmptyMessage));list.slice(candidatePage*CANDIDATE_PAGE_SIZE,(candidatePage+1)*CANDIDATE_PAGE_SIZE).forEach(w=>{const used=!canChoose(w);let selected=!used&&same(selection,w),b=make('button','option'+(selected?' selected':'')+(used?' used':''));b.type='button';if([...w[0]].length>7||[...displayReading(w)].length>10)b.classList.add('long-word');b.title=`${w[0]}（${w[1]}）`;b.setAttribute('role','radio');b.dataset.wordId=w[2];b.setAttribute('aria-checked',String(selected));b.disabled=!!voted||ipBlocked||used||posting||!connected;b.append(make('strong','',w[0]),make('small','',displayReading(w)));if(used){b.append(make('span','used-label','使用済み'));}else{let r=make('span','radio');r.innerHTML=icon('check');b.append(r);b.onclick=()=>{if(voted||ipBlocked||!canChoose(w)||phase!=='vote')return;selection=w;for(const option of el.querySelectorAll('.option')){const active=!option.classList.contains('used')&&option.dataset.wordId===String(w[2]);option.classList.toggle('selected',active);option.setAttribute('aria-checked',String(active));}refreshVoteButton();refreshSubmitLabel();};}el.append(b)});if(list.length>CANDIDATE_PAGE_SIZE&&!voted){const pages=Math.ceil(list.length/CANDIDATE_PAGE_SIZE),nav=make('div','candidate-pages');for(const [label,delta] of [['前へ',-1],['次へ',1]]){const b=make('button','candidate-page-btn',label);b.type='button';b.disabled=delta<0?candidatePage===0:candidatePage>=pages-1;b.onclick=()=>{candidatePage+=delta;drawOptions(list);};if(delta<0)nav.append(b,make('span','',`${candidatePage*CANDIDATE_PAGE_SIZE+1}–${Math.min(list.length,(candidatePage+1)*CANDIDATE_PAGE_SIZE)} / ${list.length.toLocaleString('ja-JP')}件`));else nav.append(b);}el.append(nav);}finishResize();refreshVoteButton();refreshSubmitLabel();}
+function refreshSubmitLabel(){const target=voted||selection,fullLabel=posting&&!voted?'投票を送信中…':voted?`「${voted[0]}」に投票済み`:selection?`「${selection[0]}」で投票`:'言葉を選択してください';if(!posting||voted)$('submit-label').textContent=target&&[...target[0]].length>8?(voted?'投票済み':'この言葉に投票'):fullLabel;$('submit').title=fullLabel;$('submit').setAttribute('aria-label',fullLabel);}
+async function search(){if(voted||ipBlocked||posting||searching||phase!=='vote'||!connected)return;candidatePage=0;const id=++searchVersion,a=attempt,previousSelection=selection;selection=null;options=[];setSearchBusy(true);const loading=make('div','candidate-loading busy-inline','候補を取得中…');loading.setAttribute('role','status');const finishResize=beginCandidateResize();$('options').classList.remove('feedback-in');$('options').replaceChildren(loading);finishResize();refreshVoteButton();$('submit-label').textContent='言葉を選択してください';$('submit').title='言葉を選択してください';$('submit').setAttribute('aria-label','言葉を選択してください');try{const data=await api('search?'+new URLSearchParams({q:queryInput.value,attempt:a}));if(id!==searchVersion||a!==attempt||phase!=='vote'||voted||ipBlocked||!connected)return;setSearchBusy(false);options=data.options.map(unpack);candidateEmptyMessage=data.message;window.shiritoriAnalytics?.("word_search");const selectable=options.filter(canChoose);selection=selectable.length===1?selectable[0]:selectable.find(w=>same(w,previousSelection))||null;drawOptions(options);revealCandidates();}catch(e){if(id===searchVersion&&phase==='vote'){setSearchBusy(false);selection=null;candidateEmptyMessage=e.message;drawOptions([]);revealCandidates();}}finally{if(id===searchVersion&&searching){setSearchBusy(false);drawOptions(options);revealCandidates();}}}
 queryInput.addEventListener('compositionstart',()=>{composingQuery=true;});
 queryInput.addEventListener('compositionend',()=>{composingQuery=false;convertQuery();clearQuerySelection();});
 queryInput.addEventListener('input',e=>{if(!composingQuery&&!e.isComposing)convertQuery();clearQuerySelection();});
-$('search-form').addEventListener('submit',e=>{e.preventDefault();if(composingQuery||posting||searching)return;convertQuery(true);if(!/^[ぁ-ゖゝゞー]*$/.test(queryInput.value.trim())){selection=null;drawOptions([]);$('options').replaceChildren(make('div','empty','ひらがなで入力してください'));revealCandidates();return;}search()});$('submit').onclick=async()=>{if(!selection||voted||ipBlocked||posting||phase!=='vote'||!connected||!canChoose(selection)||(siteKey&&!turnToken))return;posting=true;voteError='';syncSearchControls();drawOptions(options);try{const data=await api('vote',{attempt,id:selection[2],token:turnToken});applyState(data);window.shiritoriAnalytics?.("vote_success");}catch(e){voteError=e.message;try{const current=await api("state");if(!current.admissionRequired)applyState(current);}catch{}}finally{if(siteKey)resetTurnstile();posting=false;syncSearchControls();refreshVoteButton();if(phase==='vote'){drawOptions(options);refreshNotice();}}};
+$('search-form').addEventListener('submit',e=>{e.preventDefault();if(composingQuery||posting||searching)return;convertQuery(true);if(!/^[ぁ-ゖゝゞー]*$/.test(queryInput.value.trim())){selection=null;candidateEmptyMessage='ひらがなで入力してください';drawOptions([]);revealCandidates();return;}search()});$('submit').onclick=async()=>{if(!selection||voted||ipBlocked||posting||phase!=='vote'||!connected||!canChoose(selection)||(siteKey&&!turnToken))return;posting=true;voteError='';syncSearchControls();drawOptions(options);try{const data=await api('vote',{attempt,id:selection[2],token:turnToken});applyState(data);window.shiritoriAnalytics?.("vote_success");}catch(e){voteError=e.message;try{const current=await api("state");if(!current.admissionRequired)applyState(current);}catch{}}finally{if(siteKey)resetTurnstile();posting=false;syncSearchControls();refreshVoteButton();if(phase==='vote'){drawOptions(options);refreshNotice();}}};
 let autoSelected=false;
 function showResults(data){
  const result=data.result;autoSelected=result.auto;openingStarted=result.started;rankViews=[];results=result.ranks.map(r=>({w:unpack(r.w),n:r.n}));next=result.next;
@@ -743,12 +779,12 @@ function applyState(data){
  if(data.serverTime<lastStateTime||data.attempt<attempt||(data.attempt===attempt&&phase==='results'&&data.phase==='vote'))return;
  finishInitialLoading();lastStateTime=data.serverTime;showInitialAnnouncement(data);
  const changed=data.attempt!==attempt||data.phase!==phase;const wasDisconnected=!connected;const blockedChanged=ipBlocked!==!!data.ipBlocked;ipBlocked=!!data.ipBlocked;if(changed)voteError="";if(data.turnstileSiteKey){if(data.phase==='vote')initTurnstile(data.turnstileSiteKey);else if(data.phase==='waiting')loadTurnstile().catch(()=>{});}connected=true;syncClock(data.serverTime,changed);deadline=data.deadline;VOTE_MS=data.voteMs;RESULT_MS=data.resultMs;
- round=data.round;letter=data.letter;attempt=data.attempt;phase=data.phase;participantCount=data.participants;const cycle=$('cycle-note');cycle.hidden=data.cycle<2;cycle.textContent=data.cycle>=2?`${data.cycle}周目`:'';
+ round=data.round;letter=data.letter;attempt=data.attempt;phase=data.phase;participantCount=data.participants;if(phase==='vote')$('field-label').textContent=`${startingLabel(letter)}からはじまる言葉${data.cycle>=2?`（${data.cycle}周目）`:''}`;
  $('launch-wait').hidden=phase!=='waiting';$('history-trigger').hidden=phase==='waiting';
  rollNumber($('round'),round,true);rollNumber($('people-count'),participantCount,true,true);$('people').setAttribute('aria-label',`参加人数 ${participantCount.toLocaleString('ja-JP')}人・自分の統計を表示`);
  if(phase==='waiting'){showLaunchWait(deadline);switchStatus('people');$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;tick();return;}
 
- if(changed){wordMeta.clear();++searchVersion;setSearchBusy(false);history=data.history.map(unpack);selection=null;options=[];candidatePage=0;voted=unpack(data.voted);if(phase==='results'){showResults(data);if(data.result?.ranks?.length)refreshArchive();}else{$('letter').textContent=$('prefix').textContent=letter;$('field-label').textContent=`${startingLabel(letter)}からはじまる言葉`;$('query').value='';$('play').hidden=false;$('results').hidden=true;switchStatus('people');drawHistory();resetRing();$('play').classList.remove('round-enter');void $('play').offsetWidth;$('play').classList.add('round-enter');drawOptions(voted?[voted]:[]);if(!voted)$('options').replaceChildren();}}
+ if(changed){wordMeta.clear();++searchVersion;setSearchBusy(false);history=data.history.map(unpack);selection=null;options=[];candidatePage=0;voted=unpack(data.voted);if(phase==='results'){showResults(data);if(data.result?.ranks?.length)refreshArchive();}else{$('letter').textContent=$('prefix').textContent=letter;$('query').value='';$('play').hidden=false;$('results').hidden=true;switchStatus('people');drawHistory();resetRing();$('play').classList.remove('round-enter');void $('play').offsetWidth;$('play').classList.add('round-enter');drawOptions(voted?[voted]:[],!!voted,false);}}
  else if(data.voted&&!voted){++searchVersion;setSearchBusy(false);voted=unpack(data.voted);selection=voted;drawOptions(options.length?options:[voted]);}
  if(wasDisconnected&&phase!=='results'&&archiveDialog.open)refreshArchive();
  if(ipBlocked&&searching){++searchVersion;setSearchBusy(false);drawOptions([]);}if((blockedChanged||wasDisconnected)&&phase==='vote'&&options.length)drawOptions(options);syncSearchControls();refreshVoteButton();refreshNotice();tick();
