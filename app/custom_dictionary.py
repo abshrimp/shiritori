@@ -62,12 +62,13 @@ def reconcile(db):
 
 def inherit(db):
     """Copy the active registry from attached lex to a newly built dictionary."""
-    if not table_exists(db,'lex','custom_words'):
+    if not table_exists(db,'lex','custom_words') and not table_exists(db,'main','custom_words'):
         return
     initialize(db)
     for table in ('custom_words','custom_word_log'):
         db.execute(f'DELETE FROM main.{table}')
-        db.execute(f'INSERT INTO main.{table} SELECT * FROM lex.{table}')
+        if table_exists(db,'lex',table):
+            db.execute(f'INSERT INTO main.{table} SELECT * FROM lex.{table}')
     reconcile(db)
 
 
@@ -116,7 +117,7 @@ def stage(data, action, word, reading):
                     db.execute('DELETE FROM custom_word_log WHERE rowid IN (SELECT rowid FROM custom_word_log ORDER BY rowid DESC LIMIT -1 OFFSET 10000)')
                 if db.execute('PRAGMA quick_check').fetchone()[0]!='ok':
                     raise ValueError('Invalid staged dictionary')
-                if old.execute('SELECT initial FROM words GROUP BY initial').fetchall() and set(old.execute('SELECT DISTINCT initial FROM words'))-set(db.execute('SELECT DISTINCT initial FROM words')):
+                if set(old.execute('SELECT DISTINCT initial FROM words'))-set(db.execute('SELECT DISTINCT initial FROM words')):
                     raise ValueError('Removing word would remove every candidate for a letter')
             draft.chmod(0o600)
             with draft.open('rb') as stream:
