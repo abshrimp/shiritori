@@ -190,6 +190,56 @@ def run(engine,executable=None):
                 expect(page.locator('#archive-list')).to_have_attribute('aria-busy','false')
                 expect(page.locator('#archive-count')).not_to_contain_text('読み込み中')
                 page.keyboard.press('Escape');expect(page.locator('#history-dialog')).to_be_hidden()
+                # Simulate successive opening events with a long, paginated history.
+                archive=context.new_page()
+                archive.add_init_script("""window.EventSource=class extends EventTarget {
+                    constructor(){super();window.testHistoryStream=this;}
+                    close(){}
+                };""")
+                clock=int(time.time()*1000)
+                initial={'revision':0,'maintenance':False,'announcement':'','cycle':1,'round':201,'attempt':201,'letter':'し','phase':'vote','deadline':clock+120000,'serverTime':clock,'voteMs':25000,'resultMs':5000,'participants':1,'voted':None,'personal':None,'ipBlocked':False,'result':None,'history':[],'turnstileSiteKey':''}
+                latest=[200]
+                def archive_fixture(route):
+                    from urllib.parse import parse_qs,urlsplit
+                    query=parse_qs(urlsplit(route.request.url).query)
+                    before=int(query.get('before',['0'])[0]) or latest[0]+1
+                    rounds=list(range(min(latest[0],before-1),0,-1))
+                    items=[{'round':n,'word':'しし','reading':'しし','id':'j:1','at':clock} for n in rounds[:100]]
+                    route.fulfill(json={'items':items,'total':latest[0],'next':rounds[99] if len(rounds)>100 else None})
+                archive.route('**/api/state',lambda route:route.fulfill(json=initial))
+                archive.route('**/api/history?*',archive_fixture)
+                archive.goto(base+'/')
+                archive.wait_for_function('!!window.testHistoryStream')
+                archive.locator('#history-trigger').click()
+                expect(archive.locator('#archive-list li')).to_have_count(100)
+                archive.locator('#archive-more').click()
+                expect(archive.locator('#archive-list li')).to_have_count(200)
+                scroll=archive.locator('#archive-scroll')
+                scroll.evaluate('(el)=>el.scrollTop=1500')
+                archive.evaluate("""() => {
+                    const sc=document.querySelector('#archive-scroll');
+                    const bounds=sc.getBoundingClientRect();
+                    window.archiveAnchor=[...sc.querySelectorAll('li')].find(el=>el.getBoundingClientRect().top>=bounds.top);
+                    window.archiveAnchorOffset=window.archiveAnchor.getBoundingClientRect().top-bounds.top;
+                }""")
+                def new_history(round_number):
+                    latest[0]=round_number
+                    t=int(time.time()*1000)+round_number
+                    data={**initial,'round':round_number,'attempt':round_number,'phase':'results','serverTime':t,'deadline':t+5000,'result':{'ranks':[{'w':{'word':'しし','reading':'しし','id':'j:1'},'n':1}],'next':'し','started':t,'participants':1,'total':1,'auto':False}}
+                    archive.evaluate("(data)=>window.testHistoryStream.dispatchEvent(new MessageEvent('state',{data:JSON.stringify(data)}))",data)
+                new_history(201)
+                expect(archive.locator('#archive-list li')).to_have_count(201)
+                expect(archive.locator('#archive-list li').first).to_have_attribute('data-round','201')
+                assert archive.evaluate("""() => {
+                    const sc=document.querySelector('#archive-scroll');
+                    return window.archiveAnchor.isConnected && Math.abs(window.archiveAnchor.getBoundingClientRect().top-sc.getBoundingClientRect().top-window.archiveAnchorOffset)<2;
+                }""")
+                scroll.evaluate('(el)=>el.scrollTop=0')
+                new_history(202)
+                expect(archive.locator('#archive-list li')).to_have_count(202)
+                expect(archive.locator('#archive-list li').first).to_have_attribute('data-round','202')
+                assert scroll.evaluate('(el)=>el.scrollTop')==0
+                archive.close()
                 page.goto(base+'/privacy');assert 'プライバシーポリシー' in page.title();assert not errors,errors
                 # Exercise connection verification with a mocked widget, never an external challenge.
                 auth=context.new_page()
