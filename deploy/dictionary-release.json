@@ -1,11 +1,11 @@
 {
-  "tag": "dictionary-2026-12-04",
-  "asset": "dictionary-2026-12-04.sqlite3.gz",
-  "url": "https://github.com/abshrimp/shiritori/releases/download/dictionary-2026-12-04/dictionary-2026-12-04.sqlite3.gz",
-  "compressed_size": 34051861,
-  "compressed_sha256": "7e3673a54a8e751c8330539507c4c45e9eb520d3445e4d8cd5a93dae9ab28c51",
-  "sqlite_size": 128270336,
-  "sqlite_sha256": "a35562e22fea9f54e15283ce9d589a9912bedf432ee6b8866456cc468208a6fc",
-  "entries": 395724,
-  "jmdict_entries": 171285
+  "tag": "dictionary-2026-12-05",
+  "asset": "dictionary-2026-12-05-clean.sqlite3.gz",
+  "url": "https://github.com/abshrimp/shiritori/releases/download/dictionary-2026-12-05/dictionary-2026-12-05-clean.sqlite3.gz",
+  "compressed_size": 34022966,
+  "compressed_sha256": "51f04105d57fc7a844b04ba2747406a1491687c5c29ed529dd91cd30b1c1d808",
+  "sqlite_size": 129470464,
+  "sqlite_sha256": "0425cef2a8bda24552d79035f53a35c0f3e27ddfc29f974177e59f0695da6e49",
+  "entries": 394735,
+  "jmdict_entries": 170580
 }
