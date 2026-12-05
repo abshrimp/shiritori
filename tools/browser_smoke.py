@@ -500,6 +500,24 @@ def run(engine,executable=None):
                 reconnect.evaluate("() => window.finishMockAdmission()")
                 expect(reconnect.locator('#notice')).not_to_have_text('接続中…',timeout=10000)
                 reconnect.close()
+                # Deployment-only estimate must not be shown during an indefinite operator pause.
+                maintenance=context.new_page()
+                maintenance.add_init_script("window.EventSource=class extends EventTarget {close(){}}")
+                deployment=[True]
+                def maintenance_state(route):
+                    t=int(time.time()*1000)
+                    route.fulfill(json={**initial,'maintenance':True,'deploymentMaintenance':deployment[0],'phase':'paused','resumeAt':None,'announcement':'再開までお待ちください。','serverTime':t,'deadline':9007199254740991})
+                maintenance.route('**/api/state',maintenance_state)
+                maintenance.goto(base+'/')
+                expect(maintenance.locator('#launch-title')).to_have_text('メンテナンス中')
+                expect(maintenance.locator('#deployment-note')).to_have_text('1〜2分程度で再開する予定です。')
+                expect(maintenance.locator('#deployment-note')).to_be_visible()
+                deployment[0]=False
+                maintenance.reload()
+                expect(maintenance.locator('#launch-title')).to_have_text('メンテナンス中')
+                expect(maintenance.locator('#deployment-note')).to_be_hidden()
+                expect(maintenance.locator('#launch-note')).to_have_text('再開までお待ちください。')
+                maintenance.close()
                 print(engine.name,'browser flow passed',flush=True)
             finally:
                 try:

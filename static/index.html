@@ -310,6 +310,7 @@ button:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offs
 <h2 id="launch-title">まもなく、しりとり開始。</h2>
 <p class="launch-date" id="launch-date"></p>
 <div class="launch-count" id="launch-count" role="timer" aria-live="off"></div>
+<p class="launch-note" id="deployment-note" hidden>1〜2分程度で再開する予定です。</p>
 <p class="launch-note" id="launch-note" role="status">開始時刻になると自動的にゲームが始まります。</p>
 </main>
 <main class="play" id="play" hidden>
@@ -783,7 +784,7 @@ function applyState(data,preview=false){
  // a newer round, and do not enable authenticated controls for a preview.
  if(data.serverTime<lastStateTime||data.attempt<attempt||(data.attempt===attempt&&phase==='results'&&data.phase==='vote'))return;
  const admissionChanged=preview!==previewRendered;previewRendered=preview;
- if(data.maintenance){stopRing();++searchVersion;setSearchBusy(false);finishInitialLoading();showInitialAnnouncement(data);$('history-trigger').hidden=true;connected=!preview;phase='maintenance';attempt=data.attempt;deadline=data.deadline;syncClock(data.serverTime);$('launch-wait').hidden=false;$('launch-title').textContent='メンテナンス中';$('launch-date').textContent=data.resumeAt?launchFormat.format(new Date(data.resumeAt))+' 再開予定（日本時間）':'';$('launch-count').textContent='';$('launch-note').textContent=data.announcement||'再開までお待ちください。';$('play').hidden=true;$('results').hidden=true;$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;return;}
+ if(data.maintenance){stopRing();++searchVersion;setSearchBusy(false);finishInitialLoading();showInitialAnnouncement(data);$('history-trigger').hidden=true;connected=!preview;phase='maintenance';attempt=data.attempt;deadline=data.deadline;syncClock(data.serverTime);$('launch-wait').hidden=false;$('launch-title').textContent='メンテナンス中';$('launch-date').textContent=data.resumeAt?launchFormat.format(new Date(data.resumeAt))+' 再開予定（日本時間）':'';$('launch-count').textContent='';$('deployment-note').hidden=!data.deploymentMaintenance;$('launch-note').textContent=data.announcement||'再開までお待ちください。';$('play').hidden=true;$('results').hidden=true;$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;return;}
 
  finishInitialLoading();lastStateTime=data.serverTime;showInitialAnnouncement(data);
  const changed=admissionChanged||data.attempt!==attempt||data.phase!==phase;const wasDisconnected=!connected;const blockedChanged=ipBlocked!==!!data.ipBlocked;ipBlocked=!!data.ipBlocked;if(changed)voteError="";if(!preview&&data.turnstileSiteKey){if(data.phase==='vote')initTurnstile(data.turnstileSiteKey);else if(data.phase==='waiting')loadTurnstile().catch(()=>{});}connected=!preview;syncClock(data.serverTime,changed);deadline=data.deadline;VOTE_MS=data.voteMs;RESULT_MS=data.resultMs;
@@ -799,7 +800,7 @@ function applyState(data,preview=false){
 }
 let launchDeadline=0;
 const launchFormat=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-function showLaunchWait(value){$('launch-title').textContent='まもなく、しりとり開始。';launchDeadline=value;$('launch-wait').hidden=false;$('history-trigger').hidden=true;$('play').hidden=true;$('results').hidden=true;$('launch-date').textContent=launchFormat.format(new Date(value))+' 開始（日本時間）';updateLaunch();}
+function showLaunchWait(value){$('deployment-note').hidden=true;$('launch-title').textContent='まもなく、しりとり開始。';launchDeadline=value;$('launch-wait').hidden=false;$('history-trigger').hidden=true;$('play').hidden=true;$('results').hidden=true;$('launch-date').textContent=launchFormat.format(new Date(value))+' 開始（日本時間）';updateLaunch();}
 function updateLaunch(){const seconds=Math.max(0,Math.ceil((launchDeadline-Date.now()-clockOffset)/1000));const d=Math.floor(seconds/86400),h=Math.floor(seconds/3600)%24,m=Math.floor(seconds/60)%60,s=seconds%60;const digits=[h,m,s].map(n=>String(n).padStart(2,'0')).join(':');$('launch-count').textContent=(d?d+'日 ':'')+digits;$('launch-note').textContent=seconds?'開始時刻になると自動的にゲームが始まります。':'ゲームに接続しています…';}
 function tick(){if(!$('launch-wait').hidden&&phase!=='maintenance')updateLaunch();const remaining=Math.max(0,deadline-Date.now()-clockOffset),seconds=Math.ceil(remaining/1000);if(phase==='vote'){if($('seconds').textContent!==String(seconds))$('seconds').textContent=seconds;if(ringMotion.matches){stopRing();renderRing(seconds*1000);}else if(ringFrame===null&&!document.hidden&&remaining>0)animateRing();if(!seconds){stopRing();renderRing(0);$('submit').disabled=true;$('query').disabled=true;document.querySelector('.search-btn').disabled=true;}}else{stopRing();if(phase==='results')setOpeningCountdown(seconds);}}
 function syncClock(serverTime,force=false){const sample=serverTime-Date.now();if(force||Math.abs(sample-clockOffset)>750)clockOffset=sample;else if(Math.abs(sample-clockOffset)>40)clockOffset+=.2*(sample-clockOffset);}
