@@ -27,6 +27,31 @@ class DeviceHTTP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r.status,200,await r.text())
             self.assertNotIn(signal['platform'],r.cookies['admission'].value)
 
+    async def test_guest_preview_is_public_and_does_not_register_presence(self):
+        a=self.session('192.0.2.10');b=self.session('192.0.2.11')
+        await self.admit(a,DESKTOP,'preview-vote')
+        self.assertEqual((await self.vote(a))[0],200)
+        h=self.app.hub
+        before=(h.count(),dict(h.fallback),len(h.streams))
+        async with b.get(self.server.make_url('/api/state'),headers={'X-Shiritori-Device':'1'}) as r:
+            self.assertEqual(r.status,200)
+            self.assertEqual(r.headers['Cache-Control'],'no-store')
+            data=await r.json()
+            self.assertTrue(data['admissionRequired'])
+            preview=data['preview']
+            for key in ('phase','round','attempt','letter','deadline','history','result'):
+                self.assertEqual(preview[key],h.common[key])
+            self.assertIsNone(preview['voted'])
+            self.assertIsNone(preview['personal'])
+            self.assertFalse(preview['ipBlocked'])
+            self.assertEqual(preview['participants'],before[0])
+        self.assertEqual((h.count(),dict(h.fallback),len(h.streams)),before)
+        for path in ('/api/events','/api/search?q=し&attempt=1','/api/history?before=0'):
+            async with b.get(self.server.make_url(path),headers={'X-Shiritori-Device':'1'}) as r:
+                self.assertEqual(r.status,403)
+        async with b.post(self.server.make_url('/api/vote'),headers={'X-Shiritori':'1','X-Shiritori-Device':'1'},json={'attempt':1,'id':'j:2'}) as r:
+            self.assertEqual(r.status,403)
+
     async def test_shared_network_and_cookie_reset(self):
         a=self.session('192.0.2.1');b=self.session('192.0.2.1');c=self.session('192.0.2.1');d=self.session('192.0.2.2')
         await self.admit(a,DESKTOP,'a')

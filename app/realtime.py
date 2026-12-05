@@ -427,7 +427,12 @@ class App:
                 return await self.events(req,client,vote_group,cookie,network)
             elif p=='/api/state':
                 if not sec.allow_global(p if not guest else 'guest-state',*(self.global_limits[p] if not guest else (400,200))):raise Busy()
-                if guest:return self.cookie(self.reply(200,{'admissionRequired':True,'turnstileSiteKey':sec.sitekey}),cookie)
+                if guest:
+                    # Public snapshot only: never register presence or consult private votes
+                    # before admission. Keep the existing guest-specific rate limits.
+                    preview=dict(h.common,serverTime=now(),participants=h.count(),
+                                 voted=None,personal=None,ipBlocked=False)
+                    return self.cookie(self.reply(200,{'admissionRequired':True,'turnstileSiteKey':sec.sitekey,'preview':preview}),cookie)
                 h.prune()
                 if vote_group not in h.groups:
                     if h.load_level()>=2 and vote_group not in h.fallback:raise Busy()
