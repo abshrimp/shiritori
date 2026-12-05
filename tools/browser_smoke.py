@@ -286,6 +286,51 @@ def run(engine,executable=None):
                 auth.evaluate("() => window.finishMockAdmission()")
                 expect(auth.locator('#initial-loading')).to_be_hidden(timeout=10000)
                 auth.close()
+                # A completed vote challenge must disappear without discarding its token.
+                vote_auth=context.new_page()
+                vote_auth.add_init_script("""window.EventSource=class extends EventTarget {
+                    constructor(){super();window.testVoteStream=this;}
+                    close(){}
+                };""")
+                def vote_auth_state(route):
+                    t=int(time.time()*1000)
+                    route.fulfill(json={**initial,'turnstileSiteKey':'test','serverTime':t,'deadline':t+120000})
+                vote_auth.route('**/api/state',vote_auth_state)
+                vote_auth.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="""window.turnstile={
+                    ready(cb){cb()},
+                    render(el,o){
+                        const box=document.querySelector(el);
+                        const button=document.createElement('button');
+                        button.textContent='Mock challenge';
+                        button.onclick=()=>o.callback('test-vote-token');
+                        box.append(button);
+                        window.expireMockVote=()=>o['expired-callback']();
+                        return 1;
+                    },
+                    remove(){document.querySelector('#turnstile-box').replaceChildren()},
+                    reset(){}
+                };"""))
+                vote_auth.goto(base+'/')
+                challenge=vote_auth.locator('#turnstile-box')
+                expect(challenge.get_by_role('button')).to_be_visible(timeout=15000)
+                challenge.get_by_role('button').click()
+                expect(challenge).to_be_hidden()
+                assert vote_auth.evaluate("() => turnToken")=='test-vote-token'
+                vote_auth.evaluate("() => window.expireMockVote()")
+                expect(challenge.get_by_role('button')).to_be_visible(timeout=15000)
+                assert vote_auth.evaluate("() => turnToken")==''
+                challenge.get_by_role('button').click()
+                expect(challenge).to_be_hidden()
+                # Resetting a spent token while voted must not expose a new challenge.
+                def vote_auth_push(data):
+                    vote_auth.evaluate("(data)=>window.testVoteStream.dispatchEvent(new MessageEvent('state',{data:JSON.stringify(data)}))",data)
+                t=int(time.time()*1000)+100
+                vote_auth_push({**initial,'turnstileSiteKey':'test','serverTime':t,'deadline':t+120000,'voted':{'word':'しし','reading':'しし','id':'j:1'}})
+                vote_auth.evaluate("() => resetTurnstile()")
+                expect(challenge).to_be_hidden()
+                vote_auth_push({**initial,'round':202,'attempt':202,'turnstileSiteKey':'test','serverTime':t+100,'deadline':t+120000})
+                expect(challenge.get_by_role('button')).to_be_visible()
+                vote_auth.close()
                 # Re-authentication while the game is visible must use only the inline status.
                 reconnect=context.new_page()
                 reconnect.add_init_script("""window.EventSource=class extends EventTarget {
