@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#4058d6">
 <script>
-(()=>{let theme;try{theme=localStorage.getItem('shiritori-theme')}catch{}if(theme!=='light'&&theme!=='dark')theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=theme;document.querySelector('meta[name="theme-color"]').content=theme==='dark'?'#101010':'#4058d6';})();
+(()=>{let theme;if(!matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)').matches){try{theme=localStorage.getItem('shiritori-theme')}catch{}}if(theme!=='light'&&theme!=='dark')theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=theme;document.querySelector('meta[name="theme-color"]').content=theme==='dark'?'#101010':'#4058d6';})();
 </script>
 <title><!-- SEO_TITLE --></title>
 <!-- SEO_HEAD -->
@@ -81,8 +81,9 @@ button,button *,a[href],a[href] *{cursor:pointer}
 [data-theme="dark"] .mini.current{background:var(--blue);outline-color:#ddd}
 [data-theme="dark"] .mini.current::after{background:var(--blue)}
 [data-theme="dark"] .mini.future{background:white}
-@media(max-width:700px){.theme-toggle{width:28px;height:28px}.theme-toggle svg{width:15px;height:15px}[data-theme="dark"] .notice{color:#ccc}}
-@media(max-width:370px){.header{gap:5px}.brand{font-size:12px;gap:4px}.meta{gap:4px}.pill{padding:6px}.theme-toggle{width:26px;height:26px}}
+@media(max-width:700px){[data-theme="dark"] .notice{color:#ccc}}
+@media(max-width:700px), (hover:none) and (pointer:coarse){.theme-toggle{display:none}}
+@media(max-width:370px){.header{gap:5px}.brand{font-size:12px;gap:4px}.meta{gap:4px}.pill{padding:6px}}
 
 /* Personal result, independent of the top-three ranking. */
 .personal-result{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 18px;border:1px solid #ffffff66;border-radius:24px;color:#fff;min-width:0;animation:enter .3s both}
@@ -251,8 +252,8 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 @media(max-width:700px){
  .header{row-gap:10px}
  .meta{gap:7px;max-width:100%;flex-wrap:wrap}
- .meta .theme-toggle,.meta .share-link{width:40px;height:40px}
- .meta .theme-toggle svg,.meta .share-link svg{width:20px;height:20px}
+ .meta .share-link{width:40px;height:40px}
+ .meta .share-link svg{width:20px;height:20px}
  .meta .pill{min-height:40px;font-size:13px;padding:8px 10px;gap:5px;box-sizing:border-box;justify-content:center}
  .meta .pill svg{font-size:16px}
  .meta .hash{font-size:19px}
@@ -342,12 +343,14 @@ function showInitialAnnouncement(data){
 }
 
 
-const themeButton=$('theme-toggle'),themeMedia=matchMedia('(prefers-color-scheme: dark)');
-let manualTheme=false;try{manualTheme=['light','dark'].includes(localStorage.getItem('shiritori-theme'))}catch{}
+const themeButton=$('theme-toggle'),themeMedia=matchMedia('(prefers-color-scheme: dark)'),autoThemeMedia=matchMedia('(max-width:700px), (hover:none) and (pointer:coarse)');
+let manualTheme=null;try{const saved=localStorage.getItem('shiritori-theme');if(['light','dark'].includes(saved))manualTheme=saved;}catch{}
 function applyTheme(theme){const dark=theme==='dark';document.documentElement.dataset.theme=theme;document.querySelector('meta[name="theme-color"]').content=dark?'#101010':'#4058d6';themeButton.setAttribute('aria-pressed',String(dark));themeButton.setAttribute('aria-label',dark?'ライトモードに切り替え':'ダークモードに切り替え');themeButton.title=dark?'ライトモードに切り替え':'ダークモードに切り替え';}
-applyTheme(document.documentElement.dataset.theme);
-themeButton.addEventListener('click',()=>{const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';manualTheme=true;try{localStorage.setItem('shiritori-theme',theme)}catch{}applyTheme(theme)});
-themeMedia.addEventListener('change',e=>{if(!manualTheme)applyTheme(e.matches?'dark':'light')});
+function syncTheme(){applyTheme(!autoThemeMedia.matches&&manualTheme?manualTheme:themeMedia.matches?'dark':'light');}
+syncTheme();
+themeButton.addEventListener('click',()=>{if(autoThemeMedia.matches)return;manualTheme=document.documentElement.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('shiritori-theme',manualTheme)}catch{}syncTheme();});
+themeMedia.addEventListener('change',syncTheme);
+autoThemeMedia.addEventListener('change',syncTheme);
 
 let VOTE_MS=25000,RESULT_MS=5000;const REVEAL_START=100,REVEAL_INTERVAL=700,COUNT_MS=700;
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
