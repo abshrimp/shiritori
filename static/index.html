@@ -166,7 +166,7 @@ button,button *,a[href],a[href] *{cursor:pointer}
 
 /* One status capsule: animate its width and crossfade the two contents. */
 .status-switch{position:relative;flex:none;display:flex;align-items:center;overflow:hidden;border-radius:30px;background:rgba(255,255,255,.16)}
-.status-switch>.pill{background:transparent;flex:none;width:max-content;min-width:max-content}
+.status-switch>.pill{background:transparent;color:inherit;flex:none;width:max-content;min-width:max-content}.status-switch>.pill:hover{background:rgba(255,255,255,.12)}
 /* Match the desktop round capsule: 20px hash + 14px vertical padding. */
 @media(min-width:701px){.meta .pill{height:34px}}
 .status-switch>.status-outgoing{position:absolute;left:0;top:50%;transform:translateY(-50%);pointer-events:none}
@@ -180,13 +180,23 @@ button,button *,a[href],a[href] *{cursor:pointer}
 #opening-seconds{display:inline-flex;align-items:center;position:relative;top:-1px;line-height:1.24}
 #opening-seconds .rolling-digit{margin-block:0}
 
+/* Personal statistics use the same dialog and surface language as the archive. */
+.stats-dialog{max-width:480px}.stats-dialog .archive-header{flex:none}
+.stats-content{overflow:auto;min-height:0;padding:0 26px 26px;overscroll-behavior:contain}
+.stats-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.stat{background:var(--pale);border-radius:20px;padding:14px 16px;min-width:0}
+.stat dt{font-size:12px;color:var(--muted);font-weight:700;line-height:1.5}
+.stat dd{margin:4px 0 0;font-size:27px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.25;overflow-wrap:anywhere}
+.stat dd small{font-size:12px;margin-left:4px;font-weight:700}
+.stat-note{font-size:12px;line-height:1.65;color:var(--muted);margin:14px 0 0}
+@media(max-width:480px){.stats-content{padding:0 18px 20px}.stat{padding:12px 13px}.stat dd{font-size:24px}}
 /* Dark history surfaces: reversed monochrome with a white outline. */
-[data-theme="dark"] #history-dialog,[data-theme="dark"] #announcement-dialog{
+[data-theme="dark"] #history-dialog,[data-theme="dark"] #announcement-dialog,[data-theme="dark"] #stats-dialog{
   --white:#101010;--ink:#fff;--muted:#b5b5b5;--pale:#292929;--line:#444;--blue:#fff;
   border:1px solid #fff;color-scheme:dark;
 }
 [data-theme="dark"] #history-dialog .archive-search:focus-within{outline-color:#fff}
-[data-theme="dark"] #history-dialog::backdrop,[data-theme="dark"] #announcement-dialog::backdrop{background:#000a}
+[data-theme="dark"] #history-dialog::backdrop,[data-theme="dark"] #announcement-dialog::backdrop,[data-theme="dark"] #stats-dialog::backdrop{background:#000a}
 [data-theme="dark"] .history-card{background:#101010;color:#fff;box-shadow:inset 0 0 0 1px #fff}
 [data-theme="dark"] .history-card .history-label{color:#b5b5b5}
 [data-theme="dark"] .history-card .mini{background:#292929;color:#fff}
@@ -247,7 +257,7 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 }
 /* Suppress mobile rubber-band scrolling, pull-to-refresh and scroll chaining. Keep native scrolling. */
 @media (max-width:700px), (pointer:coarse){
- html,body,.archive-scroll,.legal-content,.announcement-content{overscroll-behavior:none}
+ html,body,.archive-scroll,.legal-content,.announcement-content,.stats-content{overscroll-behavior:none}
 }
 /* Larger mobile header controls; wrap as a group rather than squeezing the buttons. */
 @media(max-width:700px){
@@ -269,7 +279,7 @@ button:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offs
 <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/></symbol><symbol id="bars" viewBox="0 0 24 24"><path d="M5 20v-6m7 6V4m7 16V9"/></symbol><symbol id="pencil" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z"/></symbol><symbol id="search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.3 4.3"/></symbol><symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="send" viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-4-7-7-4ZM10 14l11-11"/></symbol><symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol><symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol><symbol id="crown" viewBox="0 0 24 24"><path d="m3 7 5 4 4-7 4 7 5-4-2 12H5L3 7Z"/></symbol><symbol id="link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
 </defs></svg>
 <div class="app is-loading">
-<header class="header"><h1 class="brand"><span class="logo" aria-hidden="true">し</span>全人類しりとり</h1><div class="meta"><button type="button" class="pill round-history-trigger" id="history-trigger" disabled aria-haspopup="dialog" aria-controls="history-dialog" aria-label="しりとりの履歴を表示" title="しりとりの履歴を表示"><span class="hash">#</span><span id="round">–</span></button><div class="status-switch" id="status-switch"><span class="pill" id="people" title="参加人数"><svg aria-hidden="true"><use href="#users"/></svg><span class="people-value"><span id="people-count">–</span></span></span><span class="pill" id="opening" hidden><svg aria-hidden="true"><use href="#bars"/></svg><span class="opening-label">開票<span class="opening-suffix">中</span></span><span class="opening-time"><span id="opening-seconds">5</span><span class="opening-unit">秒</span></span></span></div><button type="button" class="theme-toggle" id="theme-toggle" aria-label="ダークモードに切り替え" aria-pressed="false" title="表示テーマを切り替え"><svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.4A9 9 0 0 1 10.6 3.1 9 9 0 1 0 20.9 13.4Z"/></svg><svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button><a class="share-link" id="share-link" href="https://x.com/intent/tweet?text=%E5%85%A8%E4%BA%BA%E9%A1%9E%E3%81%97%E3%82%8A%E3%81%A8%E3%82%8A" target="_blank" rel="noopener noreferrer" aria-label="Xで共有" title="Xで共有"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M5 10H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-1"/></svg></a></div></header>
+<header class="header"><h1 class="brand"><span class="logo" aria-hidden="true">し</span>全人類しりとり</h1><div class="meta"><button type="button" class="pill round-history-trigger" id="history-trigger" disabled aria-haspopup="dialog" aria-controls="history-dialog" aria-label="しりとりの履歴を表示" title="しりとりの履歴を表示"><span class="hash">#</span><span id="round">–</span></button><div class="status-switch" id="status-switch"><button type="button" class="pill" id="people" title="自分の統計を表示" aria-haspopup="dialog" aria-controls="stats-dialog" aria-label="参加人数・自分の統計を表示"><svg aria-hidden="true"><use href="#users"/></svg><span class="people-value"><span id="people-count">–</span></span></button><button type="button" class="pill" id="opening" title="自分の統計を表示" aria-haspopup="dialog" aria-controls="stats-dialog" hidden><svg aria-hidden="true"><use href="#bars"/></svg><span class="opening-label">開票<span class="opening-suffix">中</span></span><span class="opening-time"><span id="opening-seconds">5</span><span class="opening-unit">秒</span></span></button></div><button type="button" class="theme-toggle" id="theme-toggle" aria-label="ダークモードに切り替え" aria-pressed="false" title="表示テーマを切り替え"><svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.4A9 9 0 0 1 10.6 3.1 9 9 0 1 0 20.9 13.4Z"/></svg><svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button><a class="share-link" id="share-link" href="https://x.com/intent/tweet?text=%E5%85%A8%E4%BA%BA%E9%A1%9E%E3%81%97%E3%82%8A%E3%81%A8%E3%82%8A" target="_blank" rel="noopener noreferrer" aria-label="Xで共有" title="Xで共有"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M5 10H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-1"/></svg></a></div></header>
 <main class="initial-loading" id="initial-loading" aria-busy="true" aria-labelledby="loading-status"><div class="loading-ring" aria-hidden="true"></div><p id="loading-status" role="status" aria-live="polite">接続中…</p></main>
 <main class="launch-wait" id="launch-wait" data-start-at="0" hidden>
 <img src="/icon-192.png" width="92" height="92" alt="">
@@ -290,6 +300,19 @@ button:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offs
   <label class="archive-search"><svg aria-hidden="true"><use href="#search"/></svg><input id="archive-query" type="search" placeholder="単語・読み・ラウンド番号で検索" aria-label="履歴を検索" autocomplete="off" enterkeyhint="search"></label>
   <div class="archive-info"><span id="archive-count" role="status" aria-live="polite"></span></div>
   <div class="archive-scroll" id="archive-scroll"><ol class="archive-list" id="archive-list"></ol><p class="archive-empty" id="archive-empty" hidden>一致する履歴がありません</p><button type="button" class="archive-more" id="archive-more" hidden>さらに表示</button></div>
+</dialog>
+<dialog class="history-dialog stats-dialog" id="stats-dialog" aria-labelledby="stats-title">
+<div class="archive-header"><h2 id="stats-title">自分の記録</h2><button type="button" class="archive-close" id="stats-close" aria-label="閉じる" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<div class="stats-content"><dl class="stats-grid" id="stats-grid" aria-busy="true">
+<div class="stat"><dt>投票数</dt><dd><span id="stat-votes">–</span><small>票</small></dd></div>
+<div class="stat"><dt>採用数</dt><dd><span id="stat-wins">–</span><small>回</small></dd></div>
+<div class="stat"><dt>採用率</dt><dd><span id="stat-rate">–</span></dd></div>
+<div class="stat"><dt>誰とも被らなかった回数</dt><dd><span id="stat-solo">–</span><small>回</small></dd></div>
+<div class="stat"><dt>単独で採用された回数</dt><dd><span id="stat-solo-wins">–</span><small>回</small></dd></div>
+<div class="stat"><dt>最長連続採用</dt><dd><span id="stat-streak">–</span><small>回</small></dd></div>
+<div class="stat"><dt>最多一致人数（自分を除く）</dt><dd><span id="stat-match">–</span><small>人</small></dd></div>
+<div class="stat"><dt>結果未確認</dt><dd><span id="stat-pending">–</span><small>回</small></dd></div>
+</dl><p class="stat-note" id="stats-status" role="status">読み込み中…</p><p class="stat-note">このブラウザにのみ保存されます。採用率は結果を確認できた投票が対象です。連続採用は投票した回を順に数え、結果未確認の回で途切れます。</p></div>
 </dialog>
 <dialog class="history-dialog announcement-dialog" id="announcement-dialog" aria-labelledby="announcement-title" aria-describedby="announcement-content">
 <div class="archive-header"><h2 id="announcement-title">お知らせ</h2><button type="button" class="archive-close" id="announcement-close" aria-label="閉じる" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
@@ -327,6 +350,71 @@ for(const dialog of document.querySelectorAll('.history-dialog')){
  dialog.addEventListener('click',e=>{if(e.target!==dialog)return;const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal(dialog);});
 }
 for(const dialog of document.querySelectorAll('.legal-dialog'))dialog.querySelector('[data-close-legal]').addEventListener('click',()=>closeModal(dialog));
+// Browser-only, per-attempt records. IndexedDB transactions prevent duplicate
+// counts across reloads and tabs and never downgrade a confirmed outcome.
+const statsDialog=$('stats-dialog');
+let statsDbPromise=null,statsSignature='',statsRenderVersion=0;
+let statsChannel=null;
+try{statsChannel=new BroadcastChannel('shiritori-stats');statsChannel.onmessage=()=>{if(statsDialog.open)refreshStats();};}catch{}
+function statsDb(){
+ if(!statsDbPromise)statsDbPromise=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('shiritori-stats',1);
+  req.onupgradeneeded=()=>{req.result.createObjectStore('votes',{keyPath:'attempt'});};
+  req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();statsDbPromise=null;};resolve(db);};
+  req.onerror=()=>reject(req.error);
+ }).catch(e=>{statsDbPromise=null;throw e;});
+ return statsDbPromise;
+}
+async function saveStats(record){
+ const db=await statsDb();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('votes','readwrite'),store=tx.objectStore('votes');let changed=false;
+  const req=store.get(record.attempt);
+  req.onsuccess=()=>{const old=req.result;if(!old||(old.accepted===null&&record.accepted!==null)){store.put(record);changed=true;}};
+  tx.oncomplete=()=>resolve(changed);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+ });
+}
+function recordStats(data){
+ if(!data.voted||!Number.isSafeInteger(data.attempt)||data.attempt<1)return;
+ const personal=data.personal;
+ const known=data.phase==='results'&&!!data.result&&personal?.w?.id===data.voted.id&&Number.isSafeInteger(personal.n)&&personal.n>=1;
+ const record={attempt:data.attempt,accepted:known?data.result.ranks?.[0]?.w?.id===data.voted.id:null,matches:known?personal.n-1:null};
+ const signature=JSON.stringify(record);if(signature===statsSignature)return;statsSignature=signature;
+ saveStats(record).then(changed=>{if(changed){if(statsDialog.open)refreshStats();statsChannel?.postMessage('updated');}}).catch(()=>{if(statsSignature===signature)statsSignature='';if(statsDialog.open)$('stats-status').textContent='記録を保存できませんでした。'});
+}
+async function readStats(){
+ const db=await statsDb();
+ return new Promise((resolve,reject)=>{
+  const result={votes:0,wins:0,solo:0,soloWins:0,streak:0,match:0,pending:0};let consecutive=0;
+  const tx=db.transaction('votes','readonly'),req=tx.objectStore('votes').openCursor();
+  req.onsuccess=()=>{
+   const cursor=req.result;if(!cursor)return;
+   const r=cursor.value;result.votes++;
+   if(r.accepted===null){result.pending++;consecutive=0;}
+   else{
+    if(r.accepted){result.wins++;consecutive++;result.streak=Math.max(result.streak,consecutive);}
+    else consecutive=0;
+    if(r.matches===0){result.solo++;if(r.accepted)result.soloWins++;}
+    result.match=Math.max(result.match,r.matches);
+   }
+   cursor.continue();
+  };
+  tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+ });
+}
+async function refreshStats(){
+ const version=++statsRenderVersion;const grid=$('stats-grid'),status=$('stats-status');grid.setAttribute('aria-busy','true');
+ try{
+  const r=await readStats();if(version!==statsRenderVersion||!statsDialog.open)return;
+  for(const [key,value] of Object.entries({votes:r.votes,wins:r.wins,rate:r.votes===r.pending?'–':(100*r.wins/(r.votes-r.pending)).toLocaleString('ja-JP',{maximumFractionDigits:1})+'%',solo:r.solo,'solo-wins':r.soloWins,streak:r.streak,match:r.match,pending:r.pending}))$('stat-'+key).textContent=typeof value==='number'?value.toLocaleString('ja-JP'):value;
+  status.textContent=r.votes?'': 'まだ投票の記録がありません。';status.hidden=!!r.votes;
+ }catch{if(version===statsRenderVersion){status.hidden=false;status.textContent='このブラウザでは記録を読み込めません。';}}
+ finally{if(version===statsRenderVersion)grid.setAttribute('aria-busy','false');}
+}
+for(const id of ['people','opening'])$(id).addEventListener('click',()=>{if(!statsDialog.open){statsDialog.showModal();refreshStats();}});
+$('stats-close').addEventListener('click',()=>closeModal(statsDialog));
+statsDialog.addEventListener('close',()=>{++statsRenderVersion;});
+window.addEventListener('focus',()=>{if(statsDialog.open)refreshStats();});
 const announcementDialog=$('announcement-dialog');
 $('announcement-close').addEventListener('click',()=>closeModal(announcementDialog));
 let initialAnnouncementHandled=false;
@@ -650,12 +738,13 @@ function finishInitialLoading(){const loader=$('initial-loading');if(loader.hidd
 function applyState(data){
  if(data.maintenance){stopRing();++searchVersion;setSearchBusy(false);finishInitialLoading();showInitialAnnouncement(data);$('history-trigger').hidden=true;connected=true;phase='maintenance';attempt=data.attempt;deadline=data.deadline;syncClock(data.serverTime);$('launch-wait').hidden=false;$('launch-title').textContent='メンテナンス中';$('launch-date').textContent=data.resumeAt?launchFormat.format(new Date(data.resumeAt))+' 再開予定（日本時間）':'';$('launch-count').textContent='';$('launch-note').textContent=data.announcement||'再開までお待ちください。';$('play').hidden=true;$('results').hidden=true;$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;return;}
 
+ recordStats(data);
  if(data.serverTime<lastStateTime||data.attempt<attempt||(data.attempt===attempt&&phase==='results'&&data.phase==='vote'))return;
  finishInitialLoading();lastStateTime=data.serverTime;showInitialAnnouncement(data);
  const changed=data.attempt!==attempt||data.phase!==phase;const wasDisconnected=!connected;const blockedChanged=ipBlocked!==!!data.ipBlocked;ipBlocked=!!data.ipBlocked;if(changed)voteError="";if(data.turnstileSiteKey){if(data.phase==='vote')initTurnstile(data.turnstileSiteKey);else if(data.phase==='waiting')loadTurnstile().catch(()=>{});}connected=true;syncClock(data.serverTime,changed);deadline=data.deadline;VOTE_MS=data.voteMs;RESULT_MS=data.resultMs;
  round=data.round;letter=data.letter;attempt=data.attempt;phase=data.phase;participantCount=data.participants;const cycle=$('cycle-note');cycle.hidden=data.cycle<2;cycle.textContent=data.cycle>=2?`${data.cycle}周目`:'';
  $('launch-wait').hidden=phase!=='waiting';$('history-trigger').hidden=phase==='waiting';
- rollNumber($('round'),round,true);rollNumber($('people-count'),participantCount,true,true);
+ rollNumber($('round'),round,true);rollNumber($('people-count'),participantCount,true,true);$('people').setAttribute('aria-label',`参加人数 ${participantCount.toLocaleString('ja-JP')}人・自分の統計を表示`);
  if(phase==='waiting'){showLaunchWait(deadline);switchStatus('people');$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;tick();return;}
 
  if(changed){wordMeta.clear();++searchVersion;setSearchBusy(false);history=data.history.map(unpack);selection=null;options=[];candidatePage=0;voted=unpack(data.voted);if(phase==='results'){showResults(data);if(data.result?.ranks?.length)refreshArchive();}else{$('letter').textContent=$('prefix').textContent=letter;$('field-label').textContent=`${startingLabel(letter)}からはじまる言葉`;$('query').value='';$('play').hidden=false;$('results').hidden=true;switchStatus('people');drawHistory();resetRing();$('play').classList.remove('round-enter');void $('play').offsetWidth;$('play').classList.add('round-enter');drawOptions(voted?[voted]:[]);if(!voted)$('options').replaceChildren();}}
@@ -684,7 +773,7 @@ function mergeStreamState(base,patch){
  if(patch.h){const [drop,append]=patch.h;if(!Array.isArray(base.history)||!Number.isInteger(drop)||drop<0||drop>base.history.length||!Array.isArray(append))throw new Error('Invalid SSE history delta');next.history=base.history.slice(drop).concat(append);}
  return next;
 }
-let booting=false;async function connectStream(){if(document.hidden||stream||booting)return;if(!window.EventSource){scheduleFallback(0);return;}booting=true;try{let data=await api('state');if(data.admissionRequired){await admitConnection(data.turnstileSiteKey);data=await api('state');}if(data.admissionRequired)throw new Error('接続認証が必要です');if(document.hidden)return;applyState(data);}catch(e){disconnected();failures++;clearTimeout(retryTimer);retryTimer=setTimeout(connectStream,Math.min(60000,2000*2**Math.min(5,failures-1))*(.7+Math.random()*.6));return;}finally{booting=false;}if(document.hidden||stream)return;const current=new EventSource('/api/events?v=2');let streamBase=null;stream=current;armWatchdog();const receive=(e,delta)=>{if(stream!==current)return;try{const message=JSON.parse(e.data);streamBase=delta?mergeStreamState(streamBase,message):message;streamReady=true;failures=0;clearTimeout(fallbackTimer);applyState(streamBase);armWatchdog();}catch{streamFailed(current);}};current.addEventListener('state',e=>receive(e,false));current.addEventListener('delta',e=>receive(e,true));current.addEventListener('tick',e=>{if(stream!==current)return;try{const data=JSON.parse(e.data);if(data.attempt===attempt&&data.phase===phase){syncClock(data.serverTime);participantCount=data.participants;rollNumber($('people-count'),participantCount,true,true);}armWatchdog();}catch{streamFailed(current);}});current.onerror=()=>streamFailed(current);}
+let booting=false;async function connectStream(){if(document.hidden||stream||booting)return;if(!window.EventSource){scheduleFallback(0);return;}booting=true;try{let data=await api('state');if(data.admissionRequired){await admitConnection(data.turnstileSiteKey);data=await api('state');}if(data.admissionRequired)throw new Error('接続認証が必要です');if(document.hidden)return;applyState(data);}catch(e){disconnected();failures++;clearTimeout(retryTimer);retryTimer=setTimeout(connectStream,Math.min(60000,2000*2**Math.min(5,failures-1))*(.7+Math.random()*.6));return;}finally{booting=false;}if(document.hidden||stream)return;const current=new EventSource('/api/events?v=2');let streamBase=null;stream=current;armWatchdog();const receive=(e,delta)=>{if(stream!==current)return;try{const message=JSON.parse(e.data);streamBase=delta?mergeStreamState(streamBase,message):message;streamReady=true;failures=0;clearTimeout(fallbackTimer);applyState(streamBase);armWatchdog();}catch{streamFailed(current);}};current.addEventListener('state',e=>receive(e,false));current.addEventListener('delta',e=>receive(e,true));current.addEventListener('tick',e=>{if(stream!==current)return;try{const data=JSON.parse(e.data);if(data.attempt===attempt&&data.phase===phase){syncClock(data.serverTime);participantCount=data.participants;rollNumber($('people-count'),participantCount,true,true);$('people').setAttribute('aria-label',`参加人数 ${participantCount.toLocaleString('ja-JP')}人・自分の統計を表示`);}armWatchdog();}catch{streamFailed(current);}});current.onerror=()=>streamFailed(current);}
 document.addEventListener('visibilitychange',()=>{clearTimeout(hiddenTimer);if(document.hidden){stopRing();hiddenTimer=setTimeout(()=>{clearTransport();disconnected();},15000);}else{tick();if(!streamReady){clearTransport();connectStream();}}});
 window.addEventListener('pagehide',()=>{stopRing();clearTransport();});window.addEventListener('pageshow',()=>{if(!document.hidden){tick();if(!stream)connectStream();}});
 $('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;$('notice').textContent='接続中…';$('submit-label').textContent='言葉を選択してください';$('options').replaceChildren();setTimeout(connectStream,Math.random()*1500);setInterval(()=>{if(!document.hidden)tick()},100);
