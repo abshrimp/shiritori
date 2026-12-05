@@ -1,6 +1,7 @@
 """Refresh Nico IME entries without rerunning the audited JMdict normalization."""
 import argparse, collections, datetime, json, logging, pathlib, shutil, sqlite3, tempfile, time, urllib.request, zipfile, io, re
 from app.import_dictionary import norm, tail
+from app.custom_dictionary import reconcile, table_exists
 from app.priority_dictionary import has_priority,stage as stage_priority
 from contextlib import closing
 from app.instance_lock import acquire
@@ -85,11 +86,13 @@ def refresh(source,dest,incoming,min_count=100000):
             # Match exact (original spelling, reading) only when a single JMdict ID owns it.
             exact={(r['word'],r['reading']):r['id'] for r in jrows if r['jmdict']}
             allowlist=single_kanji_allowlist(db)
+            custom={(r[0],r[1]):r[2] for r in db.execute("SELECT word,reading,id FROM words WHERE id LIKE 'c:%'")}
             matched=collections.defaultdict(set);standalone=set()
             for pair in incoming:
                 ids=matches.get(pair,[])
                 if exact.get(pair) in ids:ids=[exact[pair]]
                 if len(ids)==1:matched[ids[0]].add(pair[0])
+                elif pair in custom:continue
                 elif eligible_standalone(pair,allowlist):standalone.add(pair)
             for r in jrows:
                 if not r['jmdict']:continue
@@ -110,6 +113,11 @@ def refresh(source,dest,incoming,min_count=100000):
                 used.add((label,r));key='n:'+json.dumps([w,r],ensure_ascii=False,separators=(',',':'))
                 adds.append((key,label,r,r[0],tail(r),key,0,w,None,json.dumps([w],ensure_ascii=False)))
             db.executemany('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',adds)
+            reconcile(db)
+            # Link exact Nico articles without creating a duplicate manual candidate.
+            if table_exists(db,'main','custom_words'):
+                for w,r,i in db.execute("SELECT word,reading,id FROM words WHERE id LIKE 'c:%'").fetchall():
+                    db.execute('UPDATE words SET nico=? WHERE id=?',(w if (w,r) in incoming else None,i))
             db.commit()
             if {r[0] for r in old.execute('SELECT DISTINCT initial FROM words')}-{r[0] for r in db.execute('SELECT DISTINCT initial FROM words')}:raise ValueError('update removes all candidates for a letter')
             if db.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise ValueError('invalid resulting database')
