@@ -51,6 +51,7 @@ def run(engine,executable=None):
                 expect(page.locator('#initial-loading')).to_be_visible()
                 expect(page.locator('#play')).to_be_hidden()
                 expect(page.locator('#history-trigger')).to_be_disabled()
+                assert page.evaluate("""() => [...document.querySelectorAll('button,button *,a[href],a[href] *')].every(el=>getComputedStyle(el).cursor==='pointer')""")
                 # The route callback is dispatched while Playwright is processing page events.
                 for _ in range(80):
                     if pending:break
@@ -140,6 +141,7 @@ def run(engine,executable=None):
                 assert page.locator('.candidate-loading').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
                 release()
                 expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
+                assert page.evaluate("""() => [...document.querySelectorAll('button,button *')].every(el=>getComputedStyle(el).cursor==='pointer')""")
                 expect(page.locator('#options')).to_have_attribute('aria-busy','false')
                 expect(page.locator('.candidate-loading')).to_have_count(0)
                 release=hold_request('**/api/vote',lambda:page.locator('#submit').click())
