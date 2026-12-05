@@ -70,9 +70,11 @@ def refresh(source,dest,incoming,min_count=100000):
                 if not r['jmdict']:continue
                 for a in set(json.loads(r['aliases'])):matches[a,r['reading']].append(r['id'])
             # Match exact (original spelling, reading) only when a single JMdict ID owns it.
+            exact={(r['word'],r['reading']):r['id'] for r in jrows if r['jmdict']}
             matched=collections.defaultdict(set);standalone=set()
             for pair in incoming:
                 ids=matches.get(pair,[])
+                if exact.get(pair) in ids:ids=[exact[pair]]
                 if len(ids)==1:matched[ids[0]].add(pair[0])
                 else:standalone.add(pair)
             for r in jrows:
