@@ -96,4 +96,4 @@ def canonical_device_signal(raw):
 
 def device_group(network,signal):
     # Network and device must both match. Raw signals are never persisted.
-    return network+'\\0'+signal if signal else network
+    return network+'|'+signal if signal else network
