@@ -28,7 +28,7 @@
 /* Inherit the cursor from the whole interaction region, not individual glyphs.
    Native controls have explicit roles to avoid browser-default cursor changes. */
 html,body,dialog,dialog::backdrop{cursor:default}
-.app *,.app *::before,.app *::after,dialog *,dialog *::before,dialog *::after{cursor:inherit}
+:where(.app,dialog) *,:where(.app,dialog) *::before,:where(.app,dialog) *::after{cursor:inherit}
 .search,.archive-search,.field-label,input[type="text"],input[type="search"],.legal-content,.announcement-content{cursor:text}
 .status-switch,button,a[href]{cursor:pointer}
 button *,a[href] *{cursor:inherit}
