@@ -264,7 +264,11 @@ def run(engine,executable=None):
                     return animate.call(this,frames,options);
                 };""")
                 motion_page.route('**/api/state',lambda route:route.fulfill(json={**initial,'serverTime':int(time.time()*1000),'deadline':int(time.time()*1000)+120000}))
-                motion_page.route('**/api/search?*',lambda route:route.fulfill(json={'options':[{'id':'j:'+str(i),'word':word,'reading':word} for i,word in enumerate(['しし','しま','しろ','しお'],1)],'message':''}))
+                search_requests=[]
+                def motion_search_fixture(route):
+                    search_requests.append(route.request.url)
+                    route.fulfill(json={'options':[{'id':'j:'+str(i),'word':word,'reading':word} for i,word in enumerate(['しし','しま','しろ','しお'],1)],'message':''})
+                motion_page.route('**/api/search?*',motion_search_fixture)
                 motion_page.emulate_media(reduced_motion='no-preference')
                 motion_page.goto(base+'/')
                 expect(motion_page.locator('#query')).to_be_enabled(timeout=10000)
@@ -291,6 +295,21 @@ def run(engine,executable=None):
                 motion_page.locator('.search-btn').click()
                 expect(motion_page.locator('#options [role=radio]')).to_have_count(4)
                 assert motion_page.evaluate("() => window.candidateMotions")==[]
+                # Reject losing readings locally for both form submission paths.
+                count=len(search_requests)
+                for reading,enter in [('しん',False),('シン',True),('shin',True),('しんー',False)]:
+                    motion_page.locator('#query').fill(reading)
+                    if enter:motion_page.locator('#query').press('Enter')
+                    else:motion_page.locator('.search-btn').click()
+                    expect(motion_page.locator('#options .empty')).to_have_text('「ん」で終わっています')
+                    expect(motion_page.locator('#options [role=radio]')).to_have_count(0)
+                    expect(motion_page.locator('#options')).to_have_attribute('aria-busy','false')
+                    expect(motion_page.locator('#submit')).to_be_disabled()
+                    assert len(search_requests)==count
+                motion_page.locator('#query').fill('しし')
+                motion_page.locator('.search-btn').click()
+                expect(motion_page.locator('#options [role=radio]')).to_have_count(4)
+                assert len(search_requests)==count+1
                 motion_page.close()
                 latest=[200]
                 def archive_fixture(route):
