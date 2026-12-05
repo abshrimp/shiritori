@@ -114,9 +114,18 @@ class Game:
             weighted=eligible.replace(' WHERE ',' LEFT JOIN lex.auto_priority p ON p.id=w.id WHERE ',1)
             candidates=self.db.execute('SELECT w.id,coalesce(p.weight,1)'+weighted+' AND w.jmdict=1 ORDER BY w.id',args).fetchall()
             if candidates:
-                ticket=secrets.randbelow(sum(r[1] for r in candidates))
-                for id,weight in candidates:
-                    if ticket<weight:return self.db.execute('SELECT w.*,0 AS n FROM lex.words w WHERE w.id=?',(id,)).fetchone()
+                # Weight each nonempty priority tier, not every word. A large
+                # number of rare words must not outweigh a small common tier.
+                tiers={}
+                for id,priority in candidates:tiers.setdefault(priority,[]).append(id)
+                tier_weights={100:100_000_000,60:1_000_000,30:10_000,10:100,1:1}
+                ticket=secrets.randbelow(sum(tier_weights[p] for p in tiers))
+                for priority in sorted(tiers,reverse=True):
+                    weight=tier_weights[priority]
+                    if ticket<weight:
+                        ids=tiers[priority]
+                        id=ids[secrets.randbelow(len(ids))]
+                        return self.db.execute('SELECT w.*,0 AS n FROM lex.words w WHERE w.id=?',(id,)).fetchone()
                     ticket-=weight
         # Older dictionary releases, or no eligible JMdict word: preserve the original behavior.
         return self.db.execute('SELECT w.*,0 AS n'+eligible+' ORDER BY w.jmdict DESC,random() LIMIT 1',args).fetchone()
