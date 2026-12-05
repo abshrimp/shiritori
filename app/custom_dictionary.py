@@ -43,10 +43,10 @@ def initialize(db):
 
 def base_match(db, word, reading):
     # Use the existing (initial,reading) index rather than scanning the lexicon.
-    for ident,spelling,jmdict,nico,aliases in db.execute(
-        "SELECT id,word,jmdict,nico,aliases FROM words WHERE initial=? AND reading=? AND id NOT LIKE 'c:%'",
+    for ident,spelling,nico,aliases in db.execute(
+        "SELECT id,word,nico,aliases FROM words WHERE initial=? AND reading=? AND id NOT LIKE 'c:%'",
         (reading[0],reading)):
-        if spelling==word or (ident.startswith('n:') and nico==word) or (jmdict and word in json.loads(aliases)):
+        if spelling==word or (ident.startswith('n:') and nico==word) or word in json.loads(aliases):
             return ident
     return None
 

@@ -1,0 +1,231 @@
+"""Track upstream IME changes independently of the playable dictionary."""
+import csv
+import gzip
+import json
+import os
+import shutil
+import sqlite3
+import tempfile
+from contextlib import closing
+from io import TextIOWrapper
+from pathlib import Path
+
+from app.custom_dictionary import normalize, reconcile
+from app.import_dictionary import ALT, tail
+from app.instance_lock import acquire
+from app.release_activation import fsync_directory, table_exists
+
+
+DATABASE = 'nicoime-review.sqlite3'
+BASELINE = 'nicoime-baseline.tsv.gz'
+COLLECTION_LOCK = 'nicoime-collection.lock'
+SCHEMA = '''
+CREATE TABLE IF NOT EXISTS upstream (
+    word TEXT NOT NULL, reading TEXT NOT NULL,
+    present INTEGER NOT NULL CHECK(present IN (0,1)),
+    PRIMARY KEY(word,reading)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS collection (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1), day TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review (
+    id INTEGER PRIMARY KEY,
+    change TEXT NOT NULL CHECK(change IN ('added','removed')),
+    word TEXT NOT NULL, reading TEXT NOT NULL,
+    decision TEXT NOT NULL DEFAULT 'pending' CHECK(decision IN ('pending','approved','rejected')),
+    first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided_at TEXT,
+    UNIQUE(change,word,reading)
+);
+'''
+
+
+def readonly(path):
+    return sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=15)
+
+
+def last_collection(data):
+    path = data / DATABASE
+    if not path.is_file():
+        return None
+    with closing(readonly(path)) as db:
+        columns = {column[1] for column in db.execute('PRAGMA table_info(collection)')}
+        if not columns:
+            return None
+        day = 'day' if 'day' in columns else "''"
+        row = db.execute(f'SELECT {day} FROM collection WHERE singleton=1').fetchone()
+        return row[0] if row else None
+
+
+def read_baseline(path):
+    with gzip.open(path, 'rt', encoding='utf-8', newline='') as source:
+        return {tuple(row) for row in csv.reader(source, delimiter='\t')}
+
+
+def write_baseline(path, pairs):
+    with path.open('xb') as raw, gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as compressed:
+        with TextIOWrapper(compressed, encoding='utf-8', newline='') as stream:
+            csv.writer(stream, delimiter='\t', lineterminator='\n').writerows(sorted(pairs))
+
+
+def upgrade_review_schema(db):
+    if 'present' not in {column[1] for column in db.execute('PRAGMA table_info(upstream)')}:
+        db.execute('ALTER TABLE upstream ADD COLUMN present INTEGER NOT NULL DEFAULT 1 CHECK(present IN (0,1))')
+        db.execute('INSERT OR IGNORE INTO upstream SELECT word,reading,0 FROM review')
+    if 'day' not in {column[1] for column in db.execute('PRAGMA table_info(collection)')}:
+        db.execute("ALTER TABLE collection ADD COLUMN day TEXT NOT NULL DEFAULT ''")
+    if 'decided_at' not in {column[1] for column in db.execute('PRAGMA table_info(review)')}:
+        db.execute('ALTER TABLE review ADD COLUMN decided_at TEXT')
+
+
+def collect(data, incoming, day, *, baseline=None, min_count=100000):
+    """Commit the upstream snapshot and its review entries in one transaction."""
+    if len(incoming) < min_count:
+        raise ValueError('IME snapshot is unusually small')
+    data = Path(data)
+    path = data / DATABASE
+    if not path.exists() and not (baseline or data / BASELINE).is_file():
+        raise FileNotFoundError(f'Provide the pre-audit IME baseline at {data / BASELINE}')
+    # Set private permissions even when the CLI is called directly.
+    os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+    with closing(sqlite3.connect(path, timeout=15)) as db, db:
+        db.executescript(SCHEMA)
+        db.execute('BEGIN IMMEDIATE')
+        upgrade_review_schema(db)
+        if not db.execute('SELECT 1 FROM collection').fetchone():
+            seed = read_baseline(baseline or data / BASELINE)
+            if len(seed) < min_count or any(len(row) != 2 for row in seed):
+                raise ValueError('Invalid IME baseline')
+            db.executemany('INSERT INTO upstream VALUES(?,?,1)', seed)
+        known = {(w, r): present for w, r, present in db.execute('SELECT * FROM upstream')}
+        previous = {pair for pair, present in known.items() if present}
+        added = incoming - known.keys()
+        removed = previous - incoming
+        returned = incoming - previous - added
+        limit = max(10000, len(previous) // 10)
+        if len(removed) > limit or len(added) + len(returned) > limit:
+            raise ValueError('IME snapshot changed unusually much')
+        for change, entries in (('added', added), ('removed', removed)):
+            db.executemany('INSERT OR IGNORE INTO review(change,word,reading) VALUES(?,?,?)',
+                           ((change, w, r) for w, r in sorted(entries)))
+        db.executemany('INSERT INTO upstream VALUES(?,?,1)', added)
+        db.executemany('UPDATE upstream SET present=0 WHERE word=? AND reading=?', removed)
+        db.executemany('UPDATE upstream SET present=1 WHERE word=? AND reading=?', returned)
+        db.execute('INSERT INTO collection VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET day=excluded.day', (day,))
+    return {'new_for_review': len(added), 'removed': len(removed), 'returned': len(returned), 'snapshot': len(incoming)}
+
+
+def list_reviews(data, decision):
+    path = data / DATABASE
+    if not path.is_file():
+        return []
+    with closing(readonly(path)) as db:
+        if not table_exists(db, 'main', 'review'):
+            return []
+        db.row_factory = sqlite3.Row
+        columns = {column[1] for column in db.execute('PRAGMA table_info(upstream)')}
+        present = 'u.present' if 'present' in columns else 'u.word IS NOT NULL'
+        return [dict(row) for row in db.execute(f'''SELECT r.*,{present} AS present FROM review r
+            LEFT JOIN upstream u USING(word,reading) WHERE r.decision=? ORDER BY r.id''', (decision,))]
+
+
+def decide(data, decision, ids):
+    if decision not in ('approved', 'rejected'):
+        raise ValueError('Unknown review decision')
+    path = data / DATABASE
+    lock = acquire(data / COLLECTION_LOCK)
+    try:
+        if (data / '.restore-in-progress').exists():
+            raise RuntimeError('Interrupted restore')
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True, timeout=15)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            upgrade_review_schema(db)
+            for ident in sorted(set(ids)):
+                changed = db.execute('''UPDATE review SET decision=?,decided_at=CURRENT_TIMESTAMP
+                    WHERE id=? AND decision='pending' ''', (decision, ident))
+                if changed.rowcount != 1:
+                    row = db.execute('SELECT decision FROM review WHERE id=?', (ident,)).fetchone()
+                    if row != (decision,):
+                        raise ValueError(f'Unknown or already decided review ID: {ident}')
+    finally:
+        os.close(lock)
+
+
+def approved_pairs(data):
+    path = data / DATABASE
+    if not path.is_file():
+        return []
+    with closing(readonly(path)) as db:
+        if not table_exists(db, 'main', 'review'):
+            return []
+        return db.execute("SELECT word,reading FROM review WHERE change='added' AND decision='approved' ORDER BY id").fetchall()
+
+
+def add_approved(db, data):
+    """Apply durable approvals to a private dictionary copy."""
+    candidates = approved_pairs(data)
+    result = {'added': 0, 'already_covered': 0, 'invalid': 0}
+    if not candidates:
+        return result
+    reserved_checks = [(table, column) for table, column in (
+        ('merged_words', 'original_id'), ('merged_usage', 'old_key'),
+        ('retired_words', 'id'), ('retired_words', 'usage'),
+    ) if table_exists(db, 'main', table)]
+    initials = {char for char, in db.execute('SELECT DISTINCT initial FROM words')}
+    for word, reading in candidates:
+        try:
+            word, reading = normalize(word, reading)
+        except ValueError:
+            result['invalid'] += 1
+            continue
+        last = tail(reading)
+        if last != reading[0] and last not in initials and ALT.get(last) not in initials:
+            result['invalid'] += 1
+            continue
+        key = 'n:' + json.dumps([word, reading], ensure_ascii=False, separators=(',', ':'))
+        existing = db.execute('SELECT word,nico,aliases FROM words WHERE initial=? AND reading=?',
+                              (reading[0], reading))
+        if (any(word in (label, nico) or word in json.loads(aliases) for label, nico, aliases in existing)
+                or db.execute('SELECT 1 FROM words WHERE id=?', (key,)).fetchone()
+                or any(db.execute(f'SELECT 1 FROM {table} WHERE {column}=?', (key,)).fetchone()
+                       for table, column in reserved_checks)):
+            result['already_covered'] += 1
+            continue
+        db.execute('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',
+                   (key, word, reading, reading[0], last, key, 0, word, None,
+                    json.dumps([word], ensure_ascii=False)))
+        initials.add(reading[0])
+        result['added'] += 1
+    return result
+
+
+def stage_approved(data):
+    source = data / 'dictionary.sqlite3'
+    pending = data / 'dictionary.sqlite3.pending'
+    lock = acquire(data / 'dictionary.sqlite3.update.lock')
+    try:
+        if (data / '.restore-in-progress').exists() or pending.exists() or pending.is_symlink():
+            raise RuntimeError('Resolve interrupted restore or pending dictionary before editing')
+        reserve = int(os.getenv('MIN_FREE_MIB', '256')) * 1024**2
+        if shutil.disk_usage(data).free < source.stat().st_size * 2 + reserve:
+            raise RuntimeError('Insufficient disk space to stage dictionary')
+        with tempfile.TemporaryDirectory(prefix='.reviewed-', dir=data) as directory:
+            draft = Path(directory) / 'dictionary.sqlite3'
+            with closing(readonly(source)) as old, closing(sqlite3.connect(draft)) as db:
+                old.backup(db)
+                db.execute('PRAGMA trusted_schema=OFF')
+                with db:
+                    result = add_approved(db, data)
+                    reconcile(db)
+                if not result['added']:
+                    return result
+                if db.execute('PRAGMA quick_check').fetchone() != ('ok',):
+                    raise ValueError('Invalid staged dictionary')
+            draft.chmod(0o600)
+            with draft.open('rb') as stream:
+                os.fsync(stream.fileno())
+            os.link(draft, pending)
+            fsync_directory(data)
+        return result
+    finally:
+        os.close(lock)

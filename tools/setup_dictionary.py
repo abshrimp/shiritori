@@ -37,6 +37,7 @@ def install(target, manifest, local=None):
 
 if __name__=='__main__':
     os.umask(0o077)
-    p=argparse.ArgumentParser();p.add_argument('--archive',type=pathlib.Path);p.add_argument('--data',type=pathlib.Path,default=ROOT/'data');a=p.parse_args()
-    manifest=json.loads((ROOT/'deploy/dictionary-release.json').read_text())
+    p=argparse.ArgumentParser();p.add_argument('--archive',type=pathlib.Path);p.add_argument('--data',type=pathlib.Path,default=ROOT/'data')
+    p.add_argument('--manifest',type=pathlib.Path,default=ROOT/'deploy/dictionary-release.json');a=p.parse_args()
+    manifest=json.loads(a.manifest.read_text())
     print(install(a.data/'dictionary.sqlite3',manifest,a.archive))

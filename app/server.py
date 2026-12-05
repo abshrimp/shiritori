@@ -1,5 +1,5 @@
 import os, sqlite3, time, threading, secrets, json, re, pathlib, logging, urllib.parse, sys
-from app.import_dictionary import norm
+from app.import_dictionary import ALT, norm
 from app.priority_dictionary import has_priority
 from app.release_activation import generation, state_generation, synchronize, fsync_directory
 from app.security import Security, digest
@@ -10,7 +10,6 @@ from app.archive_index import initialize_archive, index_history, history_cursor
 from app.round_archive import initialize_round_archive, archive_round
 from app.operations import initialize as initialize_operations, control, ELIGIBLE, migrate, trim_operator_log
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-ALT={'ゐ':'い','ゑ':'え','づ':'ず','ぢ':'じ','を':'お'}
 def now(): return int(time.time()*1000)
 ROUND_MS=30000
 OPENING_MS=5000

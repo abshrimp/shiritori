@@ -4,6 +4,8 @@ from contextlib import closing
 
 from app.instance_lock import acquire
 from app.custom_dictionary import inherit
+from app.import_dictionary import ALT
+from app.nicoime_review import add_approved
 from app.release_activation import table_exists, generation, fsync_directory
 from tools.setup_dictionary import install, ROOT
 
@@ -15,6 +17,12 @@ MAPS = (
 
 def prepare(db):
     """Validate mappings and prepare spelling migrations off the game thread."""
+    audited = table_exists(db, 'main', 'audited_release')
+    if table_exists(db, 'lex', 'audited_release') and not audited:
+        raise ValueError('Cannot replace an audited dictionary with a legacy release')
+    retired = table_exists(db, 'main', 'retired_words')
+    if retired and db.execute('SELECT 1 FROM main.retired_words r JOIN main.words w USING(id) LIMIT 1').fetchone():
+        raise ValueError('Retired word ID reused')
     for table, old, new, column in MAPS:
         if not table_exists(db, 'main', table):
             raise ValueError(f'Release lacks required ID mappings: {table}')
@@ -22,9 +30,20 @@ def prepare(db):
             raise ValueError(f'Release does not preserve existing mappings: {table}')
         if db.execute(f'SELECT 1 FROM main.{table} a JOIN main.{table} b ON a.{new}=b.{old} LIMIT 1').fetchone():
             raise ValueError(f'Noncanonical mapping: {table}')
-        if db.execute(f'SELECT 1 FROM main.{table} m WHERE NOT EXISTS(SELECT 1 FROM main.words w WHERE w.{column}=m.{new}) OR EXISTS(SELECT 1 FROM main.words w WHERE w.{column}=m.{old}) LIMIT 1').fetchone():
+        target = f'NOT EXISTS(SELECT 1 FROM main.words w WHERE w.{column}=m.{new})'
+        if retired:
+            target += f' AND NOT EXISTS(SELECT 1 FROM main.retired_words r WHERE r.{column}=m.{new})'
+        if db.execute(f'SELECT 1 FROM main.{table} m WHERE ({target}) OR EXISTS(SELECT 1 FROM main.words w WHERE w.{column}=m.{old}) LIMIT 1').fetchone():
             raise ValueError(f'Missing target or retained merged key: {table}')
-    if db.execute('SELECT initial FROM lex.words EXCEPT SELECT initial FROM main.words').fetchone():
+    initials = {char for char, in db.execute('SELECT DISTINCT initial FROM main.words')}
+    required = {char for char, in db.execute('SELECT DISTINCT initial FROM lex.words')}
+    if audited:
+        # Legacy-only initials no playable word led to need no placeholder candidate.
+        old_tails = {char for char, in db.execute('SELECT DISTINCT last FROM lex.words')}
+        new_tails = {char for char, in db.execute('SELECT DISTINCT last FROM main.words')}
+        required = (required & old_tails) | new_tails | {'し'}
+        required = {char for char in required if ALT.get(char) not in initials}
+    if required - initials:
         raise ValueError('Release removes all candidates for a letter')
     parent = generation(db, 'lex')[0]
     token = uuid.uuid4().hex
@@ -60,8 +79,12 @@ def reload_release(data, archive=None, manifest=None):
                 db.execute('ATTACH DATABASE ? AS lex',(dictionary.as_uri()+'?mode=ro',))
                 with db:
                     inherit(db)
+                    audited = table_exists(db, 'main', 'audited_release')
+                    if audited:
+                        add_approved(db, data)
+                    else:
+                        db.execute('DROP TABLE IF EXISTS main.auto_priority')
                     token = prepare(db)
-                    db.execute('DROP TABLE IF EXISTS main.auto_priority')
                 if db.execute('PRAGMA main.integrity_check').fetchone()[0] != 'ok':
                     raise ValueError('Invalid staged dictionary')
             with release.open('rb') as stream:
