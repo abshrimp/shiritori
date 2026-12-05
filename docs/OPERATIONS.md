@@ -241,7 +241,7 @@ python3 tools/admin.py rollback-dictionary
 sudo docker compose up -d
 ```
 
-`refresh-dictionary` はニコニコIMEの差分を手動収集します。採用は「辞書の定期更新」の承認手順を使います。ロールバックは前版を次のラウンド境界に適用するためのステージングです。
+`refresh-dictionary` はニコニコIMEの差分収集をその場で実行します。日次ワーカーが自動判定と反映を行います。ロールバックは前版を次のラウンド境界に適用するためのステージングです。
 
 ### 手動辞書（単語の追加・削除）
 
@@ -270,7 +270,7 @@ sudo docker compose exec -T dictionary-updater python tools/admin.py reload-dict
 
 固定マニフェストのサイズ・SHA-256・SQLite整合性を検証し、移行情報を準備して `dictionary.sqlite3.pending` に配置します。コマンドの成功はステージング完了を示し、稼働辞書の切替完了ではありません。ゲームは投票受付を終了し個別票を削除した後のラウンド境界で差し替え、使用回数・除外設定を移行します。履歴・集計は書き換えません。辞書と状態DBの世代番号が一致するまで検索を拒否し、プロセス異常終了時は起動時に未完了の移行を再開します。バックアップ処理中は次の境界へ延期されます。
 
-保留中の辞書がある場合は先に反映させてください。停止中・開始待ちの場合は次回受付の境界まで保留されます。監査済みReleaseに同梱の一般度と現在のIME承認を保持します。適用を確認するにはログの `Dictionary update activated at round boundary` と `find-word` を参照してください。
+保留中の辞書がある場合は先に反映させてください。停止中・開始待ちの場合は次回受付の境界まで保留されます。監査済みReleaseに同梱の一般度とIMEの自動採用結果を保持します。適用を確認するにはログの `Dictionary update activated at round boundary` と `find-word` を参照してください。
 
 ### 監査済みDBから実行用辞書を作成
 
@@ -368,12 +368,9 @@ FTS5に1〜3文字のn-gram索引を設け、候補は実文字列で部分一�
 ```sh
 sudo docker compose exec -T dictionary-updater python tools/admin.py refresh-dictionary
 sudo docker compose exec -T dictionary-updater python tools/admin.py nicoime-review
-sudo docker compose exec -T dictionary-updater python tools/admin.py nicoime-decide approved 123
-sudo docker compose exec -T dictionary-updater python tools/admin.py nicoime-decide rejected 124
-sudo docker compose exec -T dictionary-updater python tools/admin.py stage-approved-nicoime
 ```
 
-一覧に表示されたIDを指定します。承認済みの追加はステージング後のラウンド境界で有効になります。既存の単語や別表記、統合済みのIDとの重複を防ぎます。審査DB `data/nicoime-review.sqlite3` は辞書を差し替えても維持され、通常のバックアップに含まれます。審査DBを含むバックアップから復元すると、審査もバックアップ時点に戻ります。取得失敗時は5分ごとに再試行します。`NICO_AUTO_UPDATE=0` で定期収集を停止できます。
+日次ワーカーが表記・読みの妥当性、単独漢字、次の文字に続けられるか、既存語・別表記・統合済みIDとの重複を自動判定します。通過語は次のラウンド境界で有効になります。判定結果と理由は `nicoime-review --decision approved` または `--decision rejected` で確認できます。審査DB `data/nicoime-review.sqlite3` は辞書を差し替えても維持され、通常のバックアップに含まれます。審査DBを含むバックアップから復元すると、審査もバックアップ時点に戻ります。取得失敗時は5分ごとに再試行します。`NICO_AUTO_UPDATE=0` で定期収集を停止できます。
 
 ### 設定の初期値
 

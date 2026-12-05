@@ -8,7 +8,7 @@ from app.instance_lock import acquire
 import os
 from urllib.parse import urlsplit
 from app.health import write_status
-from app.nicoime_review import BASELINE, COLLECTION_LOCK, collect, last_collection
+from app.nicoime_review import BASELINE, COLLECTION_LOCK, collect, last_collection, stage_approved
 URL='https://tkido.com/nicoime/nicoime.zip'
 JST=datetime.timezone(datetime.timedelta(hours=9))
 MAX_ZIP=80*1024*1024; MAX_TEXT=100*1024*1024
@@ -168,6 +168,10 @@ def scheduler(dictionary):
                 if result is not None:
                     logging.info('Nico IME changes collected: %s',result)
                     write_status(dictionary.parent,'dictionary',{'ok':True})
+                if not pending.exists():
+                    staged = stage_approved(dictionary.parent)
+                    if staged['reviewed'] or staged['added']:
+                        logging.info('Nico IME changes evaluated: %s', staged)
         except Exception:
             logging.exception('Nico IME collection failed; will retry')
             try:write_status(dictionary.parent,'dictionary',{'ok':False})

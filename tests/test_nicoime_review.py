@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
-from app.nicoime_review import BASELINE, DATABASE, collect, decide, last_collection, list_reviews, stage_approved, write_baseline
+from app.nicoime_review import BASELINE, DATABASE, collect, last_collection, list_reviews, stage_approved, write_baseline
 from app.server import Game
 from app.update_dictionary import refresh
 from test_game import SCHEMA, row
@@ -36,13 +36,14 @@ class NicoimeReview(unittest.TestCase):
 
     def test_only_new_pairs_are_queued_and_rejections_survive_reappearance(self):
         self.assertEqual(self.collect(self.baseline)['new_for_review'], 0)
-        new = ('新しい語', 'しんし')
+        new = ('𠮷', 'しんし')
         current = {('獅子', 'しし'), new}
         self.assertEqual(self.collect(current)['new_for_review'], 1)
         records = list_reviews(self.data, 'pending')
         added = next(item for item in records if item['change'] == 'added')
         self.assertEqual(added['word'], new[0])
-        decide(self.data, 'rejected', [added['id']])
+        stage_approved(self.data)
+        self.assertEqual(list_reviews(self.data, 'rejected')[0]['reason'], 'standalone_kanji')
         self.collect({('獅子', 'しし')})
         result = self.collect(self.baseline | {new}, day='2026-12-06')
         self.assertEqual((result['new_for_review'], result['returned']), (0, 2))
@@ -51,18 +52,12 @@ class NicoimeReview(unittest.TestCase):
         self.assertFalse(self.pending.exists())
 
     def test_approved_snapshot_is_idempotent_and_upstream_removal_is_informational(self):
-        incoming = self.baseline | {('新語', 'しんし'), ('別の語', 'しし')}
+        incoming = self.baseline | {('新語', 'しんし'), ('獅子', 'しし')}
         self.collect(incoming)
-        by_word = {item['word']: item['id'] for item in list_reviews(self.data, 'pending')}
-        with self.assertRaises(ValueError):
-            decide(self.data, 'approved', [by_word['新語'], 999])
-        self.assertEqual(len(list_reviews(self.data, 'pending')), 2)
-        decide(self.data, 'approved', [by_word['新語']])
-        decide(self.data, 'rejected', [by_word['別の語']])
         self.assertEqual(stage_approved(self.data)['added'], 1)
         self.pending.replace(self.dictionary)
         self.collect(self.baseline)
-        self.assertEqual(stage_approved(self.data)['already_covered'], 1)
+        self.assertEqual(stage_approved(self.data)['added'], 0)
         self.assertFalse(self.pending.exists())
         with closing(sqlite3.connect(self.dictionary)) as db:
             self.assertEqual(set(db.execute('SELECT word FROM words')), {('獅子',), ('新語',)})

@@ -3,6 +3,7 @@ import csv
 import gzip
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -19,6 +20,7 @@ from app.release_activation import fsync_directory, table_exists
 DATABASE = 'nicoime-review.sqlite3'
 BASELINE = 'nicoime-baseline.tsv.gz'
 COLLECTION_LOCK = 'nicoime-collection.lock'
+SINGLE_KANJI = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]')
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS upstream (
     word TEXT NOT NULL, reading TEXT NOT NULL,
@@ -35,6 +37,7 @@ CREATE TABLE IF NOT EXISTS review (
     decision TEXT NOT NULL DEFAULT 'pending' CHECK(decision IN ('pending','approved','rejected')),
     first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     decided_at TEXT,
+    reason TEXT,
     UNIQUE(change,word,reading)
 );
 '''
@@ -76,6 +79,8 @@ def upgrade_review_schema(db):
         db.execute("ALTER TABLE collection ADD COLUMN day TEXT NOT NULL DEFAULT ''")
     if 'decided_at' not in {column[1] for column in db.execute('PRAGMA table_info(review)')}:
         db.execute('ALTER TABLE review ADD COLUMN decided_at TEXT')
+    if 'reason' not in {column[1] for column in db.execute('PRAGMA table_info(review)')}:
+        db.execute('ALTER TABLE review ADD COLUMN reason TEXT')
 
 
 def collect(data, incoming, day, *, baseline=None, min_count=100000):
@@ -129,28 +134,6 @@ def list_reviews(data, decision):
             LEFT JOIN upstream u USING(word,reading) WHERE r.decision=? ORDER BY r.id''', (decision,))]
 
 
-def decide(data, decision, ids):
-    if decision not in ('approved', 'rejected'):
-        raise ValueError('Unknown review decision')
-    path = data / DATABASE
-    lock = acquire(data / COLLECTION_LOCK)
-    try:
-        if (data / '.restore-in-progress').exists():
-            raise RuntimeError('Interrupted restore')
-        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True, timeout=15)) as db, db:
-            db.execute('BEGIN IMMEDIATE')
-            upgrade_review_schema(db)
-            for ident in sorted(set(ids)):
-                changed = db.execute('''UPDATE review SET decision=?,decided_at=CURRENT_TIMESTAMP
-                    WHERE id=? AND decision='pending' ''', (decision, ident))
-                if changed.rowcount != 1:
-                    row = db.execute('SELECT decision FROM review WHERE id=?', (ident,)).fetchone()
-                    if row != (decision,):
-                        raise ValueError(f'Unknown or already decided review ID: {ident}')
-    finally:
-        os.close(lock)
-
-
 def approved_pairs(data):
     path = data / DATABASE
     if not path.is_file():
@@ -161,9 +144,11 @@ def approved_pairs(data):
         return db.execute("SELECT word,reading FROM review WHERE change='added' AND decision='approved' ORDER BY id").fetchall()
 
 
-def add_approved(db, data):
-    """Apply durable approvals to a private dictionary copy."""
-    candidates = approved_pairs(data)
+def nico_id(word, reading):
+    return 'n:' + json.dumps([word, reading], ensure_ascii=False, separators=(',', ':'))
+
+
+def add_candidates(db, candidates, decisions=None):
     result = {'added': 0, 'already_covered': 0, 'invalid': 0}
     if not candidates:
         return result
@@ -173,16 +158,25 @@ def add_approved(db, data):
     ) if table_exists(db, 'main', table)]
     initials = {char for char, in db.execute('SELECT DISTINCT initial FROM words')}
     for word, reading in candidates:
+        original = word, reading
         try:
             word, reading = normalize(word, reading)
+            if decisions is not None and (word, reading) != original:
+                raise ValueError('Noncanonical pair')
         except ValueError:
             result['invalid'] += 1
+            if decisions is not None: decisions[original] = ('rejected', 'invalid_spelling_or_reading')
             continue
         last = tail(reading)
+        if decisions is not None and SINGLE_KANJI.fullmatch(word):
+            result['invalid'] += 1
+            decisions[original] = ('rejected', 'standalone_kanji')
+            continue
         if last != reading[0] and last not in initials and ALT.get(last) not in initials:
             result['invalid'] += 1
+            if decisions is not None: decisions[original] = ('rejected', 'unplayable_next_letter')
             continue
-        key = 'n:' + json.dumps([word, reading], ensure_ascii=False, separators=(',', ':'))
+        key = nico_id(word, reading)
         existing = db.execute('SELECT word,nico,aliases FROM words WHERE initial=? AND reading=?',
                               (reading[0], reading))
         if (any(word in (label, nico) or word in json.loads(aliases) for label, nico, aliases in existing)
@@ -190,22 +184,38 @@ def add_approved(db, data):
                 or any(db.execute(f'SELECT 1 FROM {table} WHERE {column}=?', (key,)).fetchone()
                        for table, column in reserved_checks)):
             result['already_covered'] += 1
+            if decisions is not None: decisions[original] = ('rejected', 'existing_or_reserved_word')
             continue
         db.execute('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',
                    (key, word, reading, reading[0], last, key, 0, word, None,
                     json.dumps([word], ensure_ascii=False)))
         initials.add(reading[0])
         result['added'] += 1
+        if decisions is not None: decisions[original] = ('approved', 'passed_dictionary_checks')
     return result
+
+
+def add_approved(db, data):
+    return add_candidates(db, approved_pairs(data))
 
 
 def stage_approved(data):
     source = data / 'dictionary.sqlite3'
     pending = data / 'dictionary.sqlite3.pending'
+    if not (data / DATABASE).is_file():
+        return {'added': 0, 'reviewed': 0}
     lock = acquire(data / 'dictionary.sqlite3.update.lock')
+    review_lock = None
     try:
         if (data / '.restore-in-progress').exists() or pending.exists() or pending.is_symlink():
             raise RuntimeError('Resolve interrupted restore or pending dictionary before editing')
+        review_lock = acquire(data / COLLECTION_LOCK)
+        pending_rows = list_reviews(data, 'pending')
+        candidates = [(r['word'], r['reading']) for r in pending_rows if r['change'] == 'added' and r['present']]
+        approvals = approved_pairs(data)
+        with closing(readonly(source)) as old:
+            if not pending_rows and not any(not old.execute('SELECT 1 FROM words WHERE id=?', (nico_id(*pair),)).fetchone() for pair in approvals):
+                return {'added': 0, 'reviewed': 0}
         reserve = int(os.getenv('MIN_FREE_MIB', '256')) * 1024**2
         if shutil.disk_usage(data).free < source.stat().st_size * 2 + reserve:
             raise RuntimeError('Insufficient disk space to stage dictionary')
@@ -215,12 +225,26 @@ def stage_approved(data):
                 old.backup(db)
                 db.execute('PRAGMA trusted_schema=OFF')
                 with db:
-                    result = add_approved(db, data)
+                    result = add_candidates(db, approvals)
+                    decisions = {}
+                    evaluated = add_candidates(db, candidates, decisions)
+                    result['added'] += evaluated['added']
+                    result['reviewed'] = len(pending_rows)
                     reconcile(db)
-                if not result['added']:
-                    return result
                 if db.execute('PRAGMA quick_check').fetchone() != ('ok',):
                     raise ValueError('Invalid staged dictionary')
+            with closing(sqlite3.connect(data / DATABASE, timeout=15)) as review, review:
+                review.execute('BEGIN IMMEDIATE')
+                upgrade_review_schema(review)
+                for row in pending_rows:
+                    if row['change'] == 'removed':
+                        decision, reason = 'rejected', 'upstream_removal_recorded'
+                    else:
+                        decision, reason = decisions.get((row['word'], row['reading']), ('rejected', 'no_longer_upstream'))
+                    review.execute('UPDATE review SET decision=?,reason=?,decided_at=CURRENT_TIMESTAMP WHERE id=?',
+                                   (decision, reason, row['id']))
+            if not result['added']:
+                return result
             draft.chmod(0o600)
             with draft.open('rb') as stream:
                 os.fsync(stream.fileno())
@@ -228,4 +252,5 @@ def stage_approved(data):
             fsync_directory(data)
         return result
     finally:
+        if review_lock is not None: os.close(review_lock)
         os.close(lock)

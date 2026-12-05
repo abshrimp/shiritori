@@ -9,7 +9,7 @@ from app.instance_lock import acquire
 from app.release_activation import file_generation, state_generation, fsync_directory, table_exists
 from app.custom_dictionary import stage as stage_custom, list_words, inherit
 from app.archive_index import initialize_archive
-from app.nicoime_review import decide, list_reviews, stage_approved
+from app.nicoime_review import list_reviews
 from app.update_dictionary import collect_snapshot
 from tools.backup import copy_db
 from tools.reload_dictionary import reload_release
@@ -57,8 +57,6 @@ def main():
     a=sp.add_parser('refresh-dictionary');a.add_argument('--baseline',type=pathlib.Path);a.add_argument('--local-msime',type=pathlib.Path)
     a=sp.add_parser('reload-dictionary');a.add_argument('--archive',type=pathlib.Path);a.add_argument('--manifest',type=pathlib.Path)
     a=sp.add_parser('nicoime-review');a.add_argument('--decision',choices=('pending','approved','rejected'),default='pending')
-    a=sp.add_parser('nicoime-decide');a.add_argument('decision',choices=('approved','rejected'));a.add_argument('ids',type=int,nargs='+')
-    sp.add_parser('stage-approved-nicoime')
     for name in ('add-word','remove-word'):
         a=sp.add_parser(name);a.add_argument('word');a.add_argument('reading')
     sp.add_parser('custom-words')
@@ -130,11 +128,6 @@ def main():
     elif action=='nicoime-review':
         for item in list_reviews(data,args.decision):
             print(json.dumps(item,ensure_ascii=False))
-    elif action=='nicoime-decide':
-        decide(data,args.decision,args.ids)
-        print(json.dumps({'decision':args.decision,'ids':args.ids}))
-    elif action=='stage-approved-nicoime':
-        print(json.dumps(stage_approved(data),ensure_ascii=False,indent=2))
     elif action=='rollback-dictionary':
         src=data/'dictionary.sqlite3';previous=data/'dictionary.sqlite3.previous';pending=data/'dictionary.sqlite3.pending'
         # Stop game AND updater first: staged update is activated at a round boundary.
