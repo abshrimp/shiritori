@@ -42,6 +42,9 @@ class Security:
     def group(self,ip):
         addr=self.normalize(ip)
         return str(ipaddress.ip_network(f'{addr}/{self.ipv6_prefix}',strict=False)) if addr.version==6 else str(addr)
+    def stream_group(self,ip):
+        addr=self.normalize(ip)
+        return str(ipaddress.ip_network(f'{addr}/64',strict=False)) if addr.version==6 else str(addr)
     def allow(self,key,capacity,per_second,*,guest=False):
         t=time.monotonic()
         with self.lock:
