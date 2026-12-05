@@ -8,10 +8,10 @@
 
 ```sh
 # 配布資産のあるディレクトリで実行
-shasum -a 256 -c dictionary-2026-12-04.sha256
-gh release create dictionary-2026-12-04 \
-  dictionary-2026-12-04.sqlite3.gz dictionary-2026-12-04.sha256 \
-  --repo abshrimp/shiritori --title 'Audited dictionary 2026-12-04' --latest=false
+shasum -a 256 -c dictionary-2026-12-05-clean.sqlite3.gz.sha256
+gh release create dictionary-2026-12-05 \
+  dictionary-2026-12-05-clean.sqlite3.gz dictionary-2026-12-05-clean.sqlite3.gz.sha256 \
+  --repo abshrimp/shiritori --title 'Audited dictionary 2026-12-05' --latest=false
 ```
 
 サーバー（既存ApacheやMinecraftは停止不要）:
@@ -24,7 +24,7 @@ cd /opt/shiritori
 nano .env
 ```
 
-辞書未公開時は `./tools/setup.sh --archive /path/to/dictionary-2026-12-04.sqlite3.gz`。公開URL、Turnstileのキー、開始日時を指定する。例（開始日時は実際の未来日時へ変更）:
+辞書未公開時は `./tools/setup.sh --archive /path/to/dictionary-2026-12-05-clean.sqlite3.gz`。公開URL、Turnstileのキー、開始日時を指定する。例（開始日時は実際の未来日時へ変更）:
 
 ```dotenv
 PUBLIC_ORIGIN=https://shirito.li
@@ -241,7 +241,20 @@ python3 tools/admin.py rollback-dictionary
 sudo docker compose up -d
 ```
 
-辞書手動更新は `sudo docker compose exec -T shiritori python tools/admin.py refresh-dictionary`。既に更新がステージされている場合は実行しないでください。ロールバックは前版を次のラウンド境界に適用するためのステージングです。
+辞書手動更新（ニコニコ大百科のみ）は `sudo docker compose exec -T shiritori python tools/admin.py refresh-dictionary`。既に更新がステージされている場合は実行しないでください。ロールバックは前版を次のラウンド境界に適用するためのステージングです。
+
+### 固定GitHub Releaseから辞書を再取得
+
+更新済みソースをビルドし、全サービスを停止してから実行します。既存の辞書・状態DBをペアでバックアップし、固定マニフェストのサイズ・SHA-256・SQLite整合性を検証後、辞書と使用回数・投票先・除外設定を一括移行します。履歴・集計は書き換えません。日次追加分はRelease版に戻り、日次更新の印を消して次の更新で再取得します。保留中の辞書更新がある場合は先に反映させてください。
+
+```sh
+sudo docker compose build
+sudo docker compose stop
+sudo docker compose run --rm --no-deps --entrypoint python dictionary-updater tools/admin.py reload-dictionary
+sudo docker compose up -d
+```
+
+オフライン資産を使用する場合は `--archive /app/data/ファイル名.gz` を追加します。失敗した場合はエラーを確認し、DBを手動上書きしないでください。移行前への復元は辞書単体ではなく、表示された `before-release-reload-*` の辞書・状態DBを両方復元する必要があります（移行後のゲーム進行は失われます）。
 
 ```sh
 sudo docker compose exec -T shiritori python tools/admin.py block-word '対象の単語'
