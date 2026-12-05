@@ -319,7 +319,14 @@ class Game:
         if control(db,now())['maintenance'] or s['phase']!='vote' or s['attempt']!=attempt:return {'options':[],'message':'ラウンドが変わりました'}
         if not q or len(q)>512 or not re.fullmatch('[ぁ-ゖゝゞー]+',q) or m is None:return {'options':[],'message':'一致する言葉がありません'}
         prefixes={c+q for c in chars};prefixes.update([q] if q[0] in chars else [])
-        marks=','.join('?'*len(prefixes));rows=db.execute('SELECT w.*,coalesce(u.n,0) AS n'+base+' AND w.reading IN ('+marks+') ORDER BY w.word,w.id',(*chars,*sorted(prefixes))).fetchall()
+        marks=','.join('?'*len(prefixes))
+        # Reuse JMdict frequency tiers for exact-reading candidates. Older dictionaries
+        # without priority metadata still prefer JMdict entries over other sources.
+        search_base=base;order='w.jmdict DESC,w.word,w.id'
+        if has_priority(db,'lex'):
+            search_base=base.replace(' WHERE ',' LEFT JOIN lex.auto_priority p ON p.id=w.id WHERE ',1)
+            order='coalesce(p.weight,1) DESC,'+order
+        rows=db.execute('SELECT w.*,coalesce(u.n,0) AS n'+search_base+' AND w.reading IN ('+marks+') ORDER BY '+order,(*chars,*sorted(prefixes))).fetchall()
         if not rows:
             # Each range uses the (initial, reading) index and stops after two hits.
             found={}
