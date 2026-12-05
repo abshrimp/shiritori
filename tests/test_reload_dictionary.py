@@ -148,3 +148,31 @@ class ReleaseReload(unittest.TestCase):
                 synchronize(db)
             self.assertEqual(state_generation(db),'')
         self.assertEqual(self.rows(self.state,'SELECT * FROM usage ORDER BY key'),[('j:1',2),('j:2',3)])
+
+    def test_release_preserves_shared_usage_across_distinct_readings(self):
+        # A full title and its abbreviation remain separately searchable, but
+        # both inherit the usage of the canonical entry at activation.
+        release = self.data / 'release.sqlite3'
+        with closing(sqlite3.connect(release)) as db, db:
+            db.executemany('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)', [
+                ('n:full', '獅子の像', 'ししのぞう', 'し', 'う', 'j:1', 0, None, None, '[]'),
+                ('n:unused', '白', 'しろ', 'し', 'ろ', 'n:unused', 0, None, None, '[]'),
+            ])
+        raw = release.read_bytes()
+        compressed = gzip.compress(raw)
+        self.archive.write_bytes(compressed)
+        self.manifest.update(entries=3, compressed_size=len(compressed),
+                             compressed_sha256=hashlib.sha256(compressed).hexdigest(),
+                             sqlite_size=len(raw), sqlite_sha256=hashlib.sha256(raw).hexdigest())
+        self.reload()
+        self.g.db.execute('DELETE FROM votes')
+        self.g.apply_pending()
+        self.assertFalse(self.pending.exists())
+        attempt = self.g.s()['attempt']
+        for reading, expected_id in [('しし', 'j:1:しし'), ('ししのぞう', 'n:full')]:
+            options = self.g.search(reading, attempt)['options']
+            self.assertEqual([(option['id'], option['used']) for option in options],
+                             [(expected_id, True)])
+        self.assertEqual(self.rows(self.state, 'SELECT n FROM usage WHERE key=\'j:1\''),
+                         [(5,)])
+        self.assertFalse(self.g.search('しろ', attempt)['options'][0]['used'])
