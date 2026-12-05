@@ -251,6 +251,17 @@ def run(engine,executable=None):
                 motion_page.wait_for_function("() => !document.querySelector('#options').classList.contains('is-resizing')",timeout=5000)
                 heights=motion_page.evaluate("() => window.candidateMotions")
                 assert any(end-start>100 for start,end in heights),heights
+                # Keep the existing candidate elements mounted so color transitions can run.
+                candidates=motion_page.locator('#options [role=radio]')
+                motion_page.evaluate("() => {window.firstCandidate=document.querySelector('#options [role=radio]')}")
+                candidates.nth(0).click()
+                expect(candidates.nth(0)).to_have_attribute('aria-checked','true')
+                candidates.nth(1).click()
+                expect(candidates.nth(0)).to_have_attribute('aria-checked','false')
+                expect(candidates.nth(1)).to_have_attribute('aria-checked','true')
+                assert motion_page.evaluate("() => window.firstCandidate===document.querySelector('#options [role=radio]')")
+                assert candidates.nth(1).evaluate("(el)=>getComputedStyle(el).transitionDuration.split(',')[0].trim()")=='0.14s'
+                expect(motion_page.locator('#submit-label')).to_contain_text('しま')
                 motion_page.emulate_media(reduced_motion='reduce')
                 motion_page.evaluate("() => {window.candidateMotions=[]}")
                 motion_page.locator('#query').fill('しし')
