@@ -369,7 +369,7 @@ function resetTurnstile(){turnToken="";if(widgetId!==null){try{window.turnstile.
 let participantCount=0,options=[],candidatePage=0,candidateEmptyMessage='一致する言葉がありません';
 const wordMeta=new Map();
 function unpack(w){if(!w)return null;const previous=wordMeta.get(w.id);wordMeta.delete(w.id);wordMeta.set(w.id,{...previous,...w});return [w.word,w.reading,w.id];}
-function displayReading(w){const h=wordMeta.get(w[2])?.hint;return h?`${w[1]}（${h}）`:w[1];}
+function displayReading(w){return w[1];}
 function same(a,b){return !!a&&!!b&&a[2]===b[2];}
 function canChoose(w){return !!w&&!wordMeta.get(w[2])?.used;}
 async function api(path,body){const sent=performance.now();const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),body?10000:8000);try{const res=await fetch('/api/'+path,{...(body?{method:'POST',headers:{'Content-Type':'application/json','X-Shiritori':'1'},body:JSON.stringify(body)}:{cache:'no-store',...(path==='state'?{headers:{'X-Shiritori-Device':'1'}}:{})}),signal:controller.signal});let data;try{data=await res.json()}catch{data={};}if(!res.ok){const e=new Error(data.error||(res.status===429?'アクセスが多すぎます。少し時間をおいてください':res.status===503?'一時的に利用できません':'通信に失敗しました'));e.status=res.status;throw e;}if(path==='state'&&typeof data.serverTime==='number')data.serverTime+=Math.min(1000,(performance.now()-sent)/2);return data;}catch(e){if(e.name==='AbortError')throw new Error('通信がタイムアウトしました');throw e;}finally{clearTimeout(timer);}}
