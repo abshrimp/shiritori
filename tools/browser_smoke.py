@@ -8,7 +8,7 @@ from test_game import SCHEMA,row
 
 def run(engine,executable=None):
     with tempfile.TemporaryDirectory() as temp:
-        p=pathlib.Path(temp);lex=p/'lex.db';state=p/'state.db'
+        p=pathlib.Path(temp);lex=p/'lex.db';state=p/'state.sqlite3'
         with closing(sqlite3.connect(lex)) as db,db:db.executescript(SCHEMA);db.execute('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',row('j:1','しし','しし'))
         with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
         base=f'http://127.0.0.1:{port}'
@@ -23,6 +23,10 @@ def run(engine,executable=None):
                         with urllib.request.urlopen(base+'/api/health',timeout=1):break
                     except Exception:time.sleep(.1)
                 else:raise RuntimeError('Game startup failed')
+                message='お知らせのテスト\n<b>HTMLではなく文字列</b>'
+                def announce(value):
+                    subprocess.run([sys.executable,'tools/admin.py','--data',str(p),'announce',value],cwd=ROOT,env=env,check=True,capture_output=True)
+                announce(message)
                 context=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce')
                 context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(base+'/') else route.abort())
                 page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -42,6 +46,12 @@ def run(engine,executable=None):
                 pending[0].continue_();page.unroute('**/api/state')
                 expect(page.locator('#launch-wait')).to_be_visible(timeout=10000)
                 expect(page.locator('#initial-loading')).to_be_hidden()
+                notice=page.locator('#announcement-dialog')
+                expect(notice).to_be_visible()
+                assert page.locator('#announcement-content').text_content()==message
+                expect(page.locator('#announcement-content b')).to_have_count(0)
+                page.locator('#announcement-close').click()
+                expect(notice).to_be_hidden()
                 assert page.title().startswith('全人類しりとり')
                 page.emulate_media(reduced_motion='no-preference')
                 page.locator('[data-legal="privacy-policy"]').click()
@@ -58,11 +68,15 @@ def run(engine,executable=None):
                     page.set_viewport_size({'width':width,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),width
                 page.set_viewport_size({'width':390,'height':844});page.locator('#theme-toggle').click()
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
+                expect(notice).to_be_hidden()  # SSE round transitions must not reopen it.
                 context.set_offline(True);time.sleep(.5);context.set_offline(False)
                 page.reload();expect(page.locator('#query')).to_be_enabled(timeout=10000)
+                expect(notice).to_be_visible()
+                page.keyboard.press('Escape');expect(notice).to_be_hidden()
+                announce('')
                 page.locator('#query').fill('しし');page.locator('.search-btn').click();expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
                 page.locator('#submit').click();expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
-                second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled()
+                second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled();expect(second.locator('#announcement-dialog')).to_be_hidden()
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
                 page.goto(base+'/privacy');assert 'プライバシーポリシー' in page.title();assert not errors,errors
