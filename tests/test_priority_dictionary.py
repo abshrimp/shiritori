@@ -44,6 +44,42 @@ class Priority(unittest.TestCase):
         return result,draw
     def close_phase(self):
         self.g.db.execute('UPDATE state SET deadline=0');self.g.advance()
+    def add_homophones(self):
+        with closing(sqlite3.connect(self.lex)) as db,db:
+            db.executemany('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',[
+                row('j:3','四肢','しし'),row('j:4','死屍','しし'),
+                row('j:5','志士','しし'),row('n:rare','しし','しし',0,'しし')])
+    def search_ids(self,query,isolated=False):
+        options=self.g.search(query,1,isolated=isolated,minimum=0)['options']
+        return [r['id'] for r in options]
+    def test_search_priority_order(self):
+        self.add_homophones()
+        with closing(sqlite3.connect(self.lex)) as db,db:
+            db.execute(TABLE)
+            db.executemany('INSERT INTO auto_priority VALUES(?,?)',[
+                ('j:1',100),('j:3',60),('j:4',10)])
+        self.start()
+        expected=['j:1','j:3','j:4','j:5','n:rare']
+        for isolated in (False,True):
+            self.assertEqual(self.search_ids('しし',isolated),expected)
+            self.assertEqual(self.search_ids('し',isolated),expected)
+            self.assertEqual(self.search_ids('ら',isolated),['j:2'])
+            self.assertEqual(self.search_ids('あ',isolated),[])
+        self.g.db.execute("INSERT INTO usage VALUES('j:1',1)")
+        self.g.pool_cache.clear()
+        options=self.g.search('しし',1)['options']
+        self.assertEqual([r['id'] for r in options],expected)
+        self.assertTrue(options[0]['used'])
+        self.assertFalse(options[1]['used'])
+        self.g.db.execute("INSERT INTO blocked_words VALUES('j:1')")
+        self.g.pool_cache.clear()
+        for isolated in (False,True):
+            self.assertEqual(self.search_ids('しし',isolated),expected[1:])
+    def test_search_priority_without_metadata(self):
+        self.add_homophones();self.start()
+        expected=['j:3','j:5','j:4','j:1','n:rare']
+        for isolated in (False,True):
+            self.assertEqual(self.search_ids('しし',isolated),expected)
     def test_weight_levels(self):
         for tags,expected in [(['nf01'],100),(['nf05'],100),(['nf06'],60),(['nf10'],60),(['nf11','ichi1'],30),(['spec2'],30),(['nf48'],10),(['news2'],10),([],1),(['nf99'],1)]:
             self.assertEqual(priority(tags),expected)
