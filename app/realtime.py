@@ -1,7 +1,7 @@
 """Single-process asynchronous HTTP/SSE transport. All game DB work is serialized.
 SSE writes never hold the game lock; one latest state and one tick per connection.
 """
-import asyncio, heapq, base64, collections, concurrent.futures, gzip, hashlib, hmac, json, logging, os, re, secrets, threading, time, subprocess, sys, shutil, sqlite3
+import asyncio, heapq, itertools, base64, collections, concurrent.futures, gzip, hashlib, hmac, json, logging, os, re, secrets, threading, time, subprocess, sys, shutil, sqlite3
 from pathlib import Path
 from aiohttp import web, ClientSession, ClientTimeout, TCPConnector, ClientError
 from app.security import Security, digest
@@ -16,6 +16,29 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def dump(x):return json.dumps(x,ensure_ascii=False,separators=(',',':')).encode()
 def frame(event,data):return b'event: '+event.encode()+b'\ndata: '+dump(data)+b'\n\n'
+class StatePacket:
+    """A full snapshot with bounded, shared encodings against the last written state."""
+    sequence=itertools.count()
+    def __init__(self,data):
+        self.data=data;self.full=frame('state',data);self.serial=next(self.sequence);self.deltas={}
+    def encode(self,previous):
+        if previous is None:return self.full
+        if previous.serial in self.deltas:return self.deltas[previous.serial]
+        old,new=previous.data,self.data
+        changes={k:v for k,v in new.items() if k!='history' and (k not in old or old[k]!=v)}
+        removed=[k for k in old if k not in new]
+        patch={'s':changes}
+        if removed:patch['d']=removed
+        if 'history' in new and old.get('history')!=new['history']:
+            a,b=old.get('history',[]),new['history']
+            overlap=min(len(a),len(b))
+            while overlap and a[-overlap:]!=b[:overlap]:overlap-=1
+            patch['h']=[len(a)-overlap,b[overlap:]]
+        delta=frame('delta',patch)
+        payload=delta if len(delta)<len(self.full) else self.full
+        if len(self.deltas)<32:self.deltas[previous.serial]=payload
+        return payload
+
 class Busy(Exception):pass
 class PriorityLock:
     """Writer gate: scheduler outranks queued votes; never interrupts an active transaction."""
@@ -86,7 +109,7 @@ class Hub:
             k=self.votes.get(s.client);blocked=bool(not k and self.ips and self.ipkey(s.group) in self.ips);key=(k,blocked)
             if key not in frames:
                 w=self.words.get(k);personal={'w':w,'n':self.counts[k]} if w and common['phase']=='results' else None
-                frames[key]=frame('state',dict(common,voted=w,personal=personal,ipBlocked=blocked))
+                frames[key]=StatePacket(dict(common,voted=w,personal=personal,ipBlocked=blocked))
             s.push(frames[key],True)
         self.sent_count=count;self.last_tick=time.monotonic()
     def sync_game(self,fn,args,kwargs,count):
@@ -213,7 +236,7 @@ class Hub:
                 self.metrics['votes_accepted']+=1
                 if self.common['attempt']==attempt and self.common['phase']=='vote':
                     w=result['voted'];self.votes[client]=w['id'];self.words[w['id']]=w;self.counts[w['id']]=self.counts.get(w['id'],0)+1;self.ips.add(self.ipkey(group))
-                    for s in self.groups.get(group,set())|self.clients.get(client,set()):s.push(frame('state',self.data(s.client,s.group)),True)
+                    for s in self.groups.get(group,set())|self.clients.get(client,set()):s.push(StatePacket(self.data(s.client,s.group)),True)
                 return dict(result,turnstileSiteKey=self.sec.sitekey)
         finally:
             self.pending_groups.discard(group);self.pending_clients.discard(client);self.pending_tokens.discard(token_key)
@@ -234,7 +257,7 @@ class Hub:
                     self.last_health_write=t
                 if t-self.last_metrics_log>=60:
                     logging.info('health streams=%d participants=%d db_pending=%d verifying=%d counters=%s',len(self.streams),count,self.pending,self.verifying,dict(self.metrics));self.last_metrics_log=t
-                if (count!=self.sent_count and t-self.last_tick>=(5 if self.load_level() else 1)) or t-self.last_tick>=10:
+                if (count!=self.sent_count and t-self.last_tick>=5) or t-self.last_tick>=10:
                     payload=frame('tick',{'participants':count,'serverTime':now(),'attempt':self.common['attempt'],'phase':self.common['phase']})
                     for s in self.streams:s.push(payload)
                     self.sent_count=count;self.last_tick=t
@@ -435,7 +458,8 @@ class App:
         try:
             res=web.StreamResponse(headers=dict(self.headers,**{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache, no-store, no-transform','X-Accel-Buffering':'no','X-Robots-Tag':'noindex'}));self.cookie(res,cookie)
             await asyncio.wait_for(res.prepare(req),5)
-            s.push(frame('state',h.data(client,group)),True)
+            s.push(StatePacket(h.data(client,group)),True)
+            compact=req.query.get('v')=='2';previous=None
             expires=time.monotonic()+h.stream_ttl*(.8+secrets.randbelow(200)/1000)
             if not self.sec.dev:expires=min(expires,time.monotonic()+max(0,int(req.cookies["admission"].split(".")[0])-time.time()))
             if req.transport:req.transport.set_write_buffer_limits(high=65536,low=16384)
@@ -447,11 +471,19 @@ class App:
                     raise
                 if time.monotonic()>=expires:break
                 s.wake.clear();state,tick=s.state,s.tick;s.state=s.tick=None
-                for payload in (state,tick):
-                    if payload:
+                for packet in (state,tick):
+                    if packet:
                         remaining=expires-time.monotonic()
                         if remaining<=0:break
+                        is_state=isinstance(packet,StatePacket)
+                        payload=packet.encode(previous if compact else None) if is_state else packet
                         await asyncio.wait_for(res.write(payload),min(5,remaining))
+                        h.metrics['sse_payload_bytes']+=len(payload)
+                        if is_state:
+                            h.metrics['sse_full_state_bytes']+=len(packet.full)
+                            h.metrics['sse_state_bytes']+=len(payload)
+                            # Never base a delta on a queued snapshot that was overwritten or not written.
+                            if compact:previous=packet
         except asyncio.TimeoutError:
             h.metrics['sse_timeout']+=1
             if req.transport:req.transport.abort()
