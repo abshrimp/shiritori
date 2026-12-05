@@ -380,7 +380,7 @@ function recordStats(data){
  const known=data.phase==='results'&&!!data.result&&personal?.w?.id===data.voted.id&&Number.isSafeInteger(personal.n)&&personal.n>=1;
  const record={attempt:data.attempt,accepted:known?data.result.ranks?.[0]?.w?.id===data.voted.id:null,matches:known?personal.n-1:null};
  const signature=JSON.stringify(record);if(signature===statsSignature)return;statsSignature=signature;
- saveStats(record).then(changed=>{if(changed){if(statsDialog.open)refreshStats();statsChannel?.postMessage('updated');}}).catch(()=>{if(statsSignature===signature)statsSignature='';if(statsDialog.open)$('stats-status').textContent='記録を保存できませんでした。'});
+ saveStats(record).then(changed=>{if(changed){if(statsDialog.open)refreshStats();statsChannel?.postMessage('updated');}}).catch(()=>{if(statsSignature===signature)statsSignature='';if(statsDialog.open){$('stats-status').hidden=false;$('stats-status').textContent='記録を保存できませんでした。';}});
 }
 async function readStats(){
  const db=await statsDb();
