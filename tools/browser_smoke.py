@@ -71,7 +71,7 @@ def run(engine,executable=None):
                 dialog=page.locator('#privacy-policy')
                 expect(dialog).to_be_visible()
                 assert dialog.evaluate("(el)=>getComputedStyle(el).animationDuration")=='0.34s'
-                assert dialog.evaluate("(el)=>{el.querySelector('[data-close-legal]').click();return el.open && el.classList.contains('is-closing')}")
+                assert dialog.evaluate("(el)=>{el.querySelector('[data-close-legal]').click();return el.open && el.classList.contains('is-closing') && getComputedStyle(el).animationDuration==='0.16s' && getComputedStyle(el,'::backdrop').animationDuration==='0.16s'}")
                 expect(dialog).to_be_hidden(timeout=2000)
                 page.locator('[data-legal="terms-of-service"]').click()
                 page.keyboard.press('Escape')
@@ -79,8 +79,15 @@ def run(engine,executable=None):
                 page.emulate_media(reduced_motion='reduce')
                 for width in (320,390,768,1280,2560):
                     page.set_viewport_size({'width':width,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),width
+                    for selector in ('#theme-toggle','#share-link'):
+                        box=page.locator(selector).bounding_box()
+                        size=40 if width<=700 else 34
+                        assert abs(box['width']-size)<1 and abs(box['height']-size)<1,(width,selector,box)
+                        assert box['x']>=0 and box['x']+box['width']<=width,(width,selector,box)
                 page.set_viewport_size({'width':390,'height':844});page.locator('#theme-toggle').click()
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
+                assert page.locator('#history-trigger').bounding_box()['height']>=40
+                assert page.locator('#status-switch').bounding_box()['height']>=40
                 expect(notice).to_be_hidden()  # SSE round transitions must not reopen it.
                 context.set_offline(True);time.sleep(.5);context.set_offline(False)
                 page.reload();expect(page.locator('#query')).to_be_enabled(timeout=10000)
