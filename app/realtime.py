@@ -48,8 +48,8 @@ def limit(name,default,minimum=1,maximum=1000000):
     if not minimum<=value<=maximum:raise RuntimeError(f"Invalid {name}")
     return value
 class Stream:
-    def __init__(self,client,group):
-        self.client=client;self.group=group;self.wake=asyncio.Event();self.state=None;self.tick=None
+    def __init__(self,client,group,network=None):
+        self.client=client;self.group=group;self.network=network or group;self.wake=asyncio.Event();self.state=None;self.tick=None
     def push(self,data,full=False):
         if full:self.state=data;self.tick=None
         else:self.tick=data
@@ -60,8 +60,8 @@ class Hub:
         self.g=g;self.sec=sec;self.g.live_count=0;self.lock=PriorityLock();self.executor=concurrent.futures.ThreadPoolExecutor(max_workers=1,thread_name_prefix='game-db')
         self.verify_limit=limit('MAX_TURNSTILE_INFLIGHT',128,1,1024);self.verifying=0;self.verify_session=None;self.pending=0
         self.read_limit=limit('MAX_DB_READ_QUEUE',64,1,256);self.vote_limit=limit('MAX_VOTE_INFLIGHT',256,1,2048);self.pending_groups=set();self.pending_clients=set();self.pending_tokens=set();self.last_scheduler_ok=time.monotonic();self.last_metrics_log=time.monotonic();self.metrics=collections.Counter();self.search_tasks={};self.history_pending=0;self.history_limit=limit("MAX_HISTORY_QUEUE",8,1,64);self.history_executor=concurrent.futures.ThreadPoolExecutor(max_workers=2,thread_name_prefix="history-db")
-        self.search_executor=concurrent.futures.ThreadPoolExecutor(max_workers=limit("SEARCH_WORKERS",4,1,16),thread_name_prefix="search-db");self.admit_limit=limit("MAX_ADMIT_INFLIGHT",64,1,128);self.admitting=set();self.admit_tokens=set();self.admit_used=collections.OrderedDict();self.admit_session=None;self.impaired_attempt=None;self.persisted_impairment=None;self.min_free=limit("MIN_FREE_MIB",256,1,1048576)*1024*1024;self.last_disk_check=0;self.disk_ok=True;self.disk_free=0;self.stream_ttl=limit("STREAM_TTL",900,30,3600);self.streams=set();self.groups=collections.defaultdict(set);self.clients=collections.defaultdict(set);self.fallback=collections.OrderedDict()
-        self.max_streams=limit('MAX_STREAMS',10000,1,100000);self.max_per_ip=limit('MAX_STREAMS_PER_IP',16,1,256);self.max_per_client=limit('MAX_STREAMS_PER_CLIENT',4,1,16)
+        self.search_executor=concurrent.futures.ThreadPoolExecutor(max_workers=limit("SEARCH_WORKERS",4,1,16),thread_name_prefix="search-db");self.admit_limit=limit("MAX_ADMIT_INFLIGHT",64,1,128);self.admitting=set();self.admit_tokens=set();self.admit_used=collections.OrderedDict();self.admit_session=None;self.impaired_attempt=None;self.persisted_impairment=None;self.min_free=limit("MIN_FREE_MIB",256,1,1048576)*1024*1024;self.last_disk_check=0;self.disk_ok=True;self.disk_free=0;self.stream_ttl=limit("STREAM_TTL",900,30,3600);self.streams=set();self.groups=collections.defaultdict(set);self.networks=collections.defaultdict(set);self.clients=collections.defaultdict(set);self.fallback=collections.OrderedDict()
+        self.max_streams=limit('MAX_STREAMS',10000,1,100000);self.max_per_ip=limit('MAX_STREAMS_PER_IP',8,1,256);self.max_per_client=limit('MAX_STREAMS_PER_CLIENT',2,1,16);self.max_fallback=limit('MAX_FALLBACK_GROUPS',1000,1,100000)
         self.health_id=secrets.token_hex(8);self.last_health_write=0;self.common=None;self.votes={};self.words={};self.counts={};self.ips=set();self.cache=collections.OrderedDict();self.history_cache=collections.OrderedDict();self.sent_count=-1;self.last_tick=0
     def count(self):return len(self.groups)+len(self.fallback)
     def load_level(self):
@@ -229,7 +229,7 @@ class Hub:
                 t=time.monotonic();count=self.count()
                 if t-self.last_health_write>=15:
                     try:
-                        await asyncio.to_thread(write_status,self.g.state_path.parent,'game',{'instance':self.health_id,'streams':len(self.streams),'participants':count,'disk_free':self.disk_free,'disk_ok':self.disk_ok,'phase':self.common['phase'],'attempt':self.common['attempt'],'deadline':self.common['deadline'],'maintenance':self.common.get('maintenance',False),'counters':dict(self.metrics)})
+                        await asyncio.to_thread(write_status,self.g.state_path.parent,'game',{'instance':self.health_id,'streams':len(self.streams),'max_streams':self.max_streams,'fallback_groups':len(self.fallback),'participants':count,'disk_free':self.disk_free,'disk_ok':self.disk_ok,'phase':self.common['phase'],'attempt':self.common['attempt'],'deadline':self.common['deadline'],'maintenance':self.common.get('maintenance',False),'counters':dict(self.metrics)})
                     except OSError:logging.exception('health snapshot failed')
                     self.last_health_write=t
                 if t-self.last_metrics_log>=60:
@@ -242,11 +242,11 @@ class Hub:
             await asyncio.sleep(.25 if self.common.get('maintenance') and self.common['phase'] in ('paused','waiting') else max(.025,min(.25,(self.common['deadline']-now())/1000)))
     def register(self,s):
         if self.load_level()>=2:raise Busy()
-        if len(self.streams)>=self.max_streams or len(self.groups.get(s.group,()))>=self.max_per_ip or len(self.clients.get(s.client,()))>=self.max_per_client:raise Busy()
-        self.streams.add(s);self.groups[s.group].add(s);self.clients[s.client].add(s);self.fallback.pop(s.group,None)
+        if len(self.streams)>=self.max_streams or len(self.networks.get(s.network,()))>=self.max_per_ip or len(self.clients.get(s.client,()))>=self.max_per_client:raise Busy()
+        self.streams.add(s);self.groups[s.group].add(s);self.networks[s.network].add(s);self.clients[s.client].add(s);self.fallback.pop(s.group,None)
     def unregister(self,s):
         self.streams.discard(s)
-        for index,k in ((self.groups,s.group),(self.clients,s.client)):
+        for index,k in ((self.groups,s.group),(self.networks,s.network),(self.clients,s.client)):
             if k in index:
                 index[k].discard(s)
                 if not index[k]:del index[k]
@@ -255,7 +255,7 @@ class App:
     def __init__(self,g,sec):
         self.hub=Hub(g,sec);self.sec=sec;self.g=g
         self.max_requests=limit("MAX_HTTP_INFLIGHT",512,1,10000);self.active_requests=0;self.active_votes=0;self.active_admit=0
-        self.global_limits={"/api/admit":(limit("ADMIT_BURST",160),limit("ADMIT_RPS",80)),"/api/search":(limit("SEARCH_BURST",1500),limit("SEARCH_RPS",1000)),"/api/history":(limit("HISTORY_BURST",40),limit("HISTORY_RPS",20)),"/api/vote":(limit("VOTE_BURST",1000),limit("VOTE_RPS",500)),"/api/events":(limit("SSE_CONNECT_BURST",1000),limit("SSE_CONNECT_RPS",500)),"/api/state":(limit("STATE_BURST",1500),limit("STATE_RPS",1000))}
+        self.global_limits={"/api/admit":(limit("ADMIT_BURST",160),limit("ADMIT_RPS",80)),"/api/search":(limit("SEARCH_BURST",1500),limit("SEARCH_RPS",1000)),"/api/history":(limit("HISTORY_BURST",40),limit("HISTORY_RPS",20)),"/api/vote":(limit("VOTE_BURST",1000),limit("VOTE_RPS",500)),"/api/events":(limit("SSE_CONNECT_BURST",400),limit("SSE_CONNECT_RPS",200)),"/api/state":(limit("STATE_BURST",1500),limit("STATE_RPS",1000))}
         self.allowed_hosts={x.strip().lower() for x in os.getenv("ALLOWED_HOSTS","").split(",") if x.strip()}
         self.seo=SEO(sec);self.public_resources=self.seo.resources(ROOT/'static')
         template=(ROOT/'static/index.html').read_bytes()
@@ -389,14 +389,16 @@ class App:
                 res=self.reply(200,await h.vote(client,attempt,word,group,ip,token))
             elif p=='/api/events' and req.method=='GET':
                 if not sec.allow_global(p,*self.global_limits[p]):raise Busy()
-                return await self.events(req,client,group,cookie)
+                network=sec.stream_group(ip)
+                if network!=group and not sec.allow((network,'sse-network'),8,.5):raise Busy()
+                return await self.events(req,client,group,cookie,network)
             elif p=='/api/state':
                 if not sec.allow_global(p if admitted_session else 'guest-state',*(self.global_limits[p] if admitted_session else (400,200))):raise Busy()
                 if not admitted_session:return self.cookie(self.reply(200,{'admissionRequired':True,'turnstileSiteKey':sec.sitekey}),cookie)
                 h.prune()
                 if group not in h.groups:
                     if h.load_level()>=2 and group not in h.fallback:raise Busy()
-                    if group not in h.fallback and len(h.fallback)+len(h.groups)>=h.max_streams:raise Busy()
+                    if group not in h.fallback and len(h.fallback)>=h.max_fallback:raise Busy()
                     h.fallback[group]=time.monotonic()+15;h.fallback.move_to_end(group)
                 if not h.common.get('maintenance') and now()>=h.common['deadline']:raise Busy()
                 res=self.reply(200,h.data(client,group))
@@ -428,8 +430,8 @@ class App:
             if admitted:self.active_requests-=1
             if vote_admitted:self.active_votes-=1
             if admit_admitted:self.active_admit-=1
-    async def events(self,req,client,group,cookie):
-        h=self.hub;s=Stream(client,group);h.register(s)
+    async def events(self,req,client,group,cookie,network=None):
+        h=self.hub;s=Stream(client,group,network);h.register(s)
         try:
             res=web.StreamResponse(headers=dict(self.headers,**{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache, no-store, no-transform','X-Accel-Buffering':'no','X-Robots-Tag':'noindex'}));self.cookie(res,cookie)
             await asyncio.wait_for(res.prepare(req),5)
@@ -438,10 +440,23 @@ class App:
             if not self.sec.dev:expires=min(expires,time.monotonic()+max(0,int(req.cookies["admission"].split(".")[0])-time.time()))
             if req.transport:req.transport.set_write_buffer_limits(high=65536,low=16384)
             while time.monotonic()<expires:
-                await asyncio.wait_for(s.wake.wait(),15);s.wake.clear();state,tick=s.state,s.tick;s.state=s.tick=None
-                if state:await asyncio.wait_for(res.write(state),5)
-                if tick:await asyncio.wait_for(res.write(tick),5)
-        except (ConnectionError,asyncio.TimeoutError):pass
+                remaining=expires-time.monotonic()
+                try:await asyncio.wait_for(s.wake.wait(),min(15,max(0,remaining)))
+                except asyncio.TimeoutError:
+                    if time.monotonic()>=expires:break
+                    raise
+                if time.monotonic()>=expires:break
+                s.wake.clear();state,tick=s.state,s.tick;s.state=s.tick=None
+                for payload in (state,tick):
+                    if payload:
+                        remaining=expires-time.monotonic()
+                        if remaining<=0:break
+                        await asyncio.wait_for(res.write(payload),min(5,remaining))
+        except asyncio.TimeoutError:
+            h.metrics['sse_timeout']+=1
+            if req.transport:req.transport.abort()
+        except ConnectionError:
+            if req.transport:req.transport.abort()
         finally:h.unregister(s)
         return res
     def build(self):
