@@ -6,6 +6,7 @@ from app.server import parse_start_at, now
 from app.import_dictionary import norm
 from app.operations import control, trim_operator_log
 from app.instance_lock import acquire
+from app.release_activation import file_generation, state_generation
 from app.archive_index import initialize_archive
 from app.update_dictionary import download, refresh
 from tools.backup import copy_db
@@ -115,6 +116,11 @@ def main():
         try:
             update_lock=acquire(data/'dictionary.sqlite3.update.lock')
             if pending.exists():raise RuntimeError('A dictionary is already staged; inspect it first')
+            if (data/'.restore-in-progress').exists():raise RuntimeError('Interrupted restore')
+            with closing(connect(data/'state.sqlite3')) as db:
+                active=state_generation(db)
+            if file_generation(src)!=active or file_generation(previous)!=active:
+                raise RuntimeError('Cannot roll back across a release migration; restore a matching state/dictionary backup pair')
             copy_db(previous,pending);pending.chmod(0o600);print('Rollback staged for the next round boundary')
         finally:
             if update_lock is not None:os.close(update_lock)
