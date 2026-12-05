@@ -54,7 +54,8 @@ def add_priority(db,source,*,min_matches=None):
     from app.import_dictionary import norm
     words=collections.defaultdict(list)
     for id,usage,word,reading,aliases in db.execute("SELECT id,usage,word,reading,aliases FROM words WHERE jmdict=1"):
-        parts=usage.split(':')
+        # Merged homographs can share a usage key; the source sequence stays in the ID.
+        parts=id.split(':',2)[:2]
         if len(parts)==2 and parts[0]=='j' and parts[1].isascii() and parts[1].isdigit():
             words[parts[1]].append((id,word,reading,set(json.loads(aliases))|{word}))
     entries=sum(map(len,words.values()))
