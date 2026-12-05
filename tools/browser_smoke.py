@@ -40,7 +40,7 @@ def run(engine,executable=None):
                         time.sleep(.3)
                     raise AssertionError(f'Announcement revision {revision} not published: {last!r}')
                 announce(message)
-                context=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce')
+                context=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce',color_scheme='light')
                 context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(base+'/') else route.abort())
                 page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 # Hold the first state response to test the initial loading UI independently of network speed.
@@ -66,6 +66,8 @@ def run(engine,executable=None):
                 page.locator('#announcement-close').click()
                 expect(notice).to_be_hidden()
                 assert page.title().startswith('全人類しりとり')
+                assert page.locator('body').evaluate("(el)=>getComputedStyle(el).backgroundColor")=='rgb(64, 88, 214)'
+                expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#4058d6')
                 page.emulate_media(reduced_motion='no-preference')
                 page.locator('[data-legal="privacy-policy"]').click()
                 dialog=page.locator('#privacy-policy')
@@ -91,6 +93,8 @@ def run(engine,executable=None):
                         assert abs(box['width']-size)<1 and abs(box['height']-size)<1,(width,selector,box)
                         assert box['x']>=0 and box['x']+box['width']<=width,(width,selector,box)
                 page.set_viewport_size({'width':390,'height':844});page.locator('#theme-toggle').click()
+                assert page.locator('body').evaluate("(el)=>getComputedStyle(el).backgroundColor")=='rgb(16, 16, 16)'
+                expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#101010')
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
                 assert page.locator('#history-trigger').bounding_box()['height']>=40
                 assert page.locator('#status-switch').bounding_box()['height']>=40
