@@ -285,6 +285,7 @@ def run(engine,executable=None):
                 expect(auth.locator('html')).to_have_attribute('data-test-admission-ready','true',timeout=15000)
                 auth.evaluate("() => window.finishMockAdmission()")
                 expect(auth.locator('#initial-loading')).to_be_hidden(timeout=10000)
+                expect(auth.locator('#admission-box')).to_be_hidden()
                 auth.close()
                 # A completed vote challenge must disappear without discarding its token.
                 vote_auth=context.new_page()
@@ -304,6 +305,7 @@ def run(engine,executable=None):
                         button.textContent='Mock challenge';
                         button.onclick=()=>o.callback('test-vote-token');
                         box.append(button);
+                        box.dataset.mockRender=String(Number(box.dataset.mockRender||0)+1);
                         window.expireMockVote=()=>o['expired-callback']();
                         return 1;
                     },
@@ -317,6 +319,7 @@ def run(engine,executable=None):
                 expect(challenge).to_be_hidden()
                 assert vote_auth.evaluate("() => turnToken")=='test-vote-token'
                 vote_auth.evaluate("() => window.expireMockVote()")
+                expect(challenge).to_have_attribute("data-mock-render","2",timeout=15000)
                 expect(challenge.get_by_role('button')).to_be_visible(timeout=15000)
                 assert vote_auth.evaluate("() => turnToken")==''
                 challenge.get_by_role('button').click()
