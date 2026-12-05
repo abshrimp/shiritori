@@ -150,7 +150,7 @@ def nico_id(word, reading):
     return 'n:' + json.dumps([word, reading], ensure_ascii=False, separators=(',', ':'))
 
 
-def confirm_pairs(candidates):
+def confirm_pairs(candidates, *, min_entries=100000):
     """Require independent lexical evidence for the exact spelling/reading.
     
     Only a JMdict noun sense whose spelling and reading restrictions match
@@ -201,7 +201,7 @@ def confirm_pairs(candidates):
                             if (not kr or word in kr) and (word, rd) in wanted:
                                 confirmed.add((word, rd))
                 root.remove(entry)
-            if total < 100000:
+            if total < min_entries:
                 raise ValueError('JMdict evidence unusually small')
     return confirmed
 

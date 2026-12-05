@@ -157,8 +157,13 @@ def scheduler(dictionary):
     priority_retry=0
     while True:
         t=datetime.datetime.now(JST)
-        with closing(sqlite3.connect(dictionary.resolve().as_uri()+'?mode=ro',uri=True)) as db:
-            audited=table_exists(db,'main','audited_release')
+        try:
+            with closing(sqlite3.connect(dictionary.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+                audited=table_exists(db,'main','audited_release')
+        except sqlite3.Error:
+            logging.exception('Cannot inspect active dictionary; will retry')
+            time.sleep(60)
+            continue
         if not audited:
             time.sleep(60)
             continue
