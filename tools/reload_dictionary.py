@@ -3,6 +3,7 @@ import json, os, pathlib, shutil, sqlite3, tempfile, uuid
 from contextlib import closing
 
 from app.instance_lock import acquire
+from app.custom_dictionary import inherit
 from app.release_activation import table_exists, generation, fsync_directory
 from tools.setup_dictionary import install, ROOT
 
@@ -58,6 +59,7 @@ def reload_release(data, archive=None, manifest=None):
                 db.execute('PRAGMA trusted_schema=OFF')
                 db.execute('ATTACH DATABASE ? AS lex',(dictionary.as_uri()+'?mode=ro',))
                 with db:
+                    inherit(db)
                     token = prepare(db)
                     db.execute('DROP TABLE IF EXISTS main.auto_priority')
                 if db.execute('PRAGMA main.integrity_check').fetchone()[0] != 'ok':
