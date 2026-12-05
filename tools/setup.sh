@@ -12,7 +12,7 @@ if [ ! -f .env ]; then
     printf '\nAPP_UID=%s\nAPP_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
 fi
 chmod 600 .env
-if [ ! -f data/dictionary.sqlite3 ]; then
+if [ ! -f data/dictionary.sqlite3 ] || [ "$#" -gt 0 ]; then
     python3 tools/setup_dictionary.py "$@"
 else
     printf '%s\n' 'Dictionary already exists; preserved.'

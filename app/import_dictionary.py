@@ -1,7 +1,20 @@
 """Import the audited dictionary from the existing prototype HTML, without executing JS."""
 import argparse, json, sqlite3, pathlib, unicodedata
 SMALL=str.maketrans('ゃゅょっぁぃぅぇぉゎゕゖ','やゆよつあいうえおわかけ')
-def tail(s): return s.rstrip('ー')[-1:].translate(SMALL)
+ALT={'ゐ':'い','ゑ':'え','づ':'ず','ぢ':'じ','を':'お'}
+
+def tail(s):
+    reading = s.rstrip('ー')
+    last = reading[-1:]
+    if last in ('ゝ', 'ゞ'):
+        previous = reading.rstrip('ゝゞ')[-1:]
+        if not previous or not 'ぁ' <= previous <= 'ゖ':
+            return ''
+        kana = unicodedata.normalize('NFD', previous)[0]
+        last = unicodedata.normalize('NFC', kana + '\u3099') if last == 'ゞ' else kana
+        if len(last) != 1:
+            return ''
+    return last.translate(SMALL)
 def norm(s):
     return ''.join(chr(ord(c)-96) if 'ァ'<=c<='ヶ' else c for c in unicodedata.normalize('NFKC',s)).strip()
 def build(source,dest):

@@ -3,7 +3,7 @@ import datetime, logging, os, pathlib, re, shutil, sys, time, hashlib, gzip, tem
 from contextlib import closing
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from app.instance_lock import acquire
-from tools.backup import backup
+from tools.backup import backup, required_bytes
 from app.update_dictionary import scheduler, JST
 from app.health import write_status
 
@@ -32,7 +32,7 @@ def compress_state(snapshot):
 
 
 def backup_once(data, output, keep, reserve):
-    required=sum((data/x).stat().st_size for x in ('state.sqlite3','dictionary.sqlite3'))+reserve
+    required=required_bytes(data)+reserve
     if shutil.disk_usage(data).free<required:raise RuntimeError('Insufficient free disk space for backup; previous backups preserved')
     result=backup(data,output)
     # Dictionary is immutable in each snapshot. Deduplicate byte-identical copies

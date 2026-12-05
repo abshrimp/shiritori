@@ -27,7 +27,7 @@ cd /opt/shiritori
 nano .env
 ```
 
-固定Releaseの初期辞書を取得・検証します。Release未公開時は `./tools/setup.sh --archive /path/to/dictionary-2026-12-04.sqlite3.gz` を使用できます。既存の辞書と `.env` は上書きしません。
+セットアップは固定GitHub Releaseから辞書と初回比較用IMEデータを自動取得し、サイズ・SHA-256を検証します。Release未公開時は `--kit /path/to/kit` で同じ資産をオフライン導入できます。既設サーバーは [辞書移行手順](docs/OPERATIONS.md#監査済み辞書キットの導入) を使用します。
 
 `.env` に公開URL、ホスト名、Turnstileのキーを設定します。
 

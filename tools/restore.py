@@ -5,11 +5,13 @@ import argparse, json, os, pathlib, sqlite3, tempfile, sys, shutil, gzip
 from contextlib import closing, contextmanager
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from app.instance_lock import acquire
+from app.nicoime_review import COLLECTION_LOCK, DATABASE as REVIEW_DATABASE
 from app.release_activation import file_generation, state_generation
 from tools.backup import copy_db
 
 NAMES=('state.sqlite3','dictionary.sqlite3')
 FILES=(*NAMES,'state.sqlite3-wal','state.sqlite3-shm','dictionary.sqlite3-wal','dictionary.sqlite3-shm','dictionary.sqlite3.pending','dictionary.sqlite3.previous','dictionary.sqlite3.nico-date')
+REVIEW_FILES=(REVIEW_DATABASE, *(REVIEW_DATABASE+suffix for suffix in ('-journal','-wal','-shm')))
 MARKER='.restore-in-progress'
 
 def sync_dir(path):
@@ -24,7 +26,7 @@ def sync_file(path):
 def locks(data):
     fds=[]
     try:
-        for name in ('state.sqlite3.lock','dictionary.sqlite3.update.lock','backup-operation.lock'):fds.append(acquire(data/name))
+        for name in ('state.sqlite3.lock','dictionary.sqlite3.update.lock','backup-operation.lock',COLLECTION_LOCK):fds.append(acquire(data/name))
         yield
     finally:
         for fd in reversed(fds):os.close(fd)
@@ -32,12 +34,13 @@ def locks(data):
 def rollback(data):
     marker=data/MARKER
     info=json.loads(marker.read_text());name=info['old'];original=set(info['original'])
-    if pathlib.Path(name).name!=name or not name.startswith('pre-restore-') or not original.issubset(FILES):raise ValueError('Invalid restore journal')
+    files=FILES+REVIEW_FILES if info.get('include_review') else FILES
+    if pathlib.Path(name).name!=name or not name.startswith('pre-restore-') or not original.issubset(files):raise ValueError('Invalid restore journal')
     old=data/name
     if not old.is_dir():raise RuntimeError('Restore rollback directory is missing')
     # Old file exists iff it was moved. Restore a copy so recovery is repeatable
     # if the machine stops while rolling back. Never delete the sole original.
-    for n in FILES:
+    for n in files:
         if (old/n).exists():
             target=data/('.recover-'+n);shutil.copyfile(old/n,target);target.chmod(0o600);sync_file(target);target.replace(data/n)
         elif n not in original:(data/n).unlink(missing_ok=True)
@@ -52,9 +55,12 @@ def restore(source,data):
     source=pathlib.Path(source).resolve();data=pathlib.Path(data).resolve()
     with locks(data):
         if (data/MARKER).exists():raise RuntimeError('Run --recover first')
+        include_review=(source/REVIEW_DATABASE).is_file()
+        names=NAMES+(REVIEW_DATABASE,) if include_review else NAMES
+        files=FILES+REVIEW_FILES if include_review else FILES
         with tempfile.TemporaryDirectory(prefix='.restore-',dir=data) as tmp:
             tmp=pathlib.Path(tmp)
-            for n in NAMES:
+            for n in names:
                 original_source=source/n
                 if n=='state.sqlite3' and not original_source.exists() and (source/(n+'.gz')).is_file():
                     expanded=tmp/'expanded.sqlite3';reserve=int(os.getenv('MIN_FREE_MIB','256'))*1024**2;limit=shutil.disk_usage(data).free-reserve;written=0
@@ -75,12 +81,12 @@ def restore(source,data):
             with closing(sqlite3.connect(tmp/NAMES[1])) as db:
                 if not db.execute('SELECT id,reading FROM words LIMIT 1').fetchone():raise ValueError('Empty dictionary')
             old=pathlib.Path(tempfile.mkdtemp(prefix='pre-restore-',dir=data));sync_dir(data)
-            original=[n for n in FILES if (data/n).exists()]
-            draft=data/'.restore-journal.tmp';draft.write_text(json.dumps({'old':old.name,'original':original}));sync_file(draft);draft.replace(data/MARKER);sync_dir(data)
+            original=[n for n in files if (data/n).exists()]
+            draft=data/'.restore-journal.tmp';draft.write_text(json.dumps({'old':old.name,'original':original,'include_review':include_review}));sync_file(draft);draft.replace(data/MARKER);sync_dir(data)
             try:
                 for n in original:
                     (data/n).rename(old/n);sync_dir(old);sync_dir(data)
-                for n in NAMES:(tmp/n).rename(data/n)
+                for n in names:(tmp/n).rename(data/n)
                 sync_dir(data);(data/MARKER).unlink();sync_dir(data)
             except BaseException:
                 if (data/MARKER).exists():rollback(data)

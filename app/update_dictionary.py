@@ -1,4 +1,4 @@
-"""Refresh Nico IME entries without rerunning the audited JMdict normalization."""
+"""Download and collect Nico IME changes for review."""
 import argparse, collections, datetime, json, logging, pathlib, shutil, sqlite3, tempfile, time, urllib.request, zipfile, io, re
 from app.import_dictionary import norm, tail
 from app.custom_dictionary import reconcile, table_exists
@@ -8,6 +8,7 @@ from app.instance_lock import acquire
 import os
 from urllib.parse import urlsplit
 from app.health import write_status
+from app.nicoime_review import BASELINE, COLLECTION_LOCK, collect, last_collection, stage_approved
 URL='https://tkido.com/nicoime/nicoime.zip'
 JST=datetime.timezone(datetime.timedelta(hours=9))
 MAX_ZIP=80*1024*1024; MAX_TEXT=100*1024*1024
@@ -66,6 +67,7 @@ def download():
         return pairs(raw)
 
 def refresh(source,dest,incoming,min_count=100000):
+    """Legacy snapshot conversion for unaudited dictionaries."""
     if len(incoming)<min_count:raise ValueError('dictionary unusually small; keeping existing database')
     source,dest=pathlib.Path(source).resolve(),pathlib.Path(dest).resolve()
     lock=acquire(source.with_name(source.name+'.update.lock'))
@@ -75,6 +77,8 @@ def refresh(source,dest,incoming,min_count=100000):
         if dest.exists():raise RuntimeError('Dictionary already staged')
         tmp.unlink(missing_ok=True)
         with closing(sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)) as old, closing(sqlite3.connect(tmp)) as db:
+            if table_exists(old,'main','audited_release'):
+                raise ValueError('Audited dictionaries require Nico IME review')
             old.backup(db);db.row_factory=sqlite3.Row
             jrows=db.execute("SELECT * FROM words WHERE jmdict=1 OR id LIKE 'o:%'").fetchall()
             nrows=db.execute("SELECT * FROM words WHERE id LIKE 'n:%'").fetchall()
@@ -126,11 +130,43 @@ def refresh(source,dest,incoming,min_count=100000):
     finally:
         tmp.unlink(missing_ok=True);os.close(lock)
 
+def collect_snapshot(data, *, baseline=None, local=None, scheduled=False):
+    lock = acquire(data / COLLECTION_LOCK)
+    try:
+        if (data / '.restore-in-progress').exists():
+            raise RuntimeError('Interrupted restore')
+        with closing(sqlite3.connect((data/'dictionary.sqlite3').resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            if not table_exists(db,'main','audited_release'):
+                raise RuntimeError('Install the audited dictionary before collecting IME changes')
+        day = datetime.datetime.now(JST).date().isoformat()
+        last = last_collection(data)
+        if scheduled and last == day:
+            return None
+        baseline = baseline or data / BASELINE
+        if last is None and not baseline.is_file():
+            raise FileNotFoundError(f'Provide the pre-audit IME baseline at {baseline}')
+        if shutil.disk_usage(data).free < int(os.getenv('MIN_FREE_MIB','256')) * 1024**2:
+            raise RuntimeError('Insufficient disk space for Nico IME review')
+        return collect(data, pairs(local.read_bytes()) if local else download(), day, baseline=baseline)
+    finally:
+        os.close(lock)
+
+
 def scheduler(dictionary):
-    dictionary=pathlib.Path(dictionary);pending=dictionary.with_name(dictionary.name+'.pending');stamp=dictionary.with_name(dictionary.name+'.nico-date')
+    dictionary=pathlib.Path(dictionary);pending=dictionary.with_name(dictionary.name+'.pending')
     priority_retry=0
     while True:
-        t=datetime.datetime.now(JST);day=t.date().isoformat()
+        t=datetime.datetime.now(JST)
+        try:
+            with closing(sqlite3.connect(dictionary.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+                audited=table_exists(db,'main','audited_release')
+        except sqlite3.Error:
+            logging.exception('Cannot inspect active dictionary; will retry')
+            time.sleep(60)
+            continue
+        if not audited:
+            time.sleep(60)
+            continue
         if not pending.exists() and time.monotonic()>=priority_retry:
             priority_retry=time.monotonic()+3600
             try:
@@ -140,17 +176,23 @@ def scheduler(dictionary):
             except Exception:
                 logging.exception('JMdict priority refresh failed; keeping existing dictionary')
         try:
-            if t.hour>=5 and not pending.exists() and (not stamp.exists() or stamp.read_text().strip()!=day):
-                if shutil.disk_usage(dictionary.parent).free<dictionary.stat().st_size*3+int(os.getenv("MIN_FREE_MIB","256"))*1024**2:raise RuntimeError("Insufficient disk space for dictionary refresh")
-                result=refresh(dictionary,pending,download());tmp=stamp.with_suffix('.tmp');tmp.write_text(day);tmp.replace(stamp);logging.info('Nico dictionary staged: %s',result);write_status(dictionary.parent,'dictionary',{'ok':True})
+            if t.hour>=5:
+                result=collect_snapshot(dictionary.parent,scheduled=True)
+                if result is not None:
+                    logging.info('Nico IME changes collected: %s',result)
+                    write_status(dictionary.parent,'dictionary',{'ok':True})
+                if not pending.exists():
+                    staged = stage_approved(dictionary.parent)
+                    if staged['reviewed'] or staged['added']:
+                        logging.info('Nico IME changes evaluated: %s', staged)
         except Exception:
-            logging.exception('Nico dictionary refresh failed; existing dictionary retained')
+            logging.exception('Nico IME collection failed; will retry')
             try:write_status(dictionary.parent,'dictionary',{'ok':False})
             except OSError:pass
         time.sleep(60 if t.hour<5 else 300)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('dictionary');p.add_argument('--local-msime',type=pathlib.Path);p.add_argument('--schedule',action='store_true');a=p.parse_args();src=pathlib.Path(a.dictionary)
+    p=argparse.ArgumentParser();p.add_argument('dictionary');p.add_argument('--local-msime',type=pathlib.Path);p.add_argument('--baseline',type=pathlib.Path);p.add_argument('--schedule',action='store_true');a=p.parse_args();src=pathlib.Path(a.dictionary).resolve()
     if a.schedule:
         logging.basicConfig(level=logging.INFO);os.nice(10);scheduler(src)
-    else:print(refresh(src,src.with_name(src.name+'.pending'),pairs(a.local_msime.read_bytes()) if a.local_msime else download()))
+    else:print(collect_snapshot(src.parent,baseline=a.baseline,local=a.local_msime))
