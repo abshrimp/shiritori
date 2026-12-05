@@ -13,7 +13,7 @@ class Analytics(unittest.TestCase):
     def test_enabled_and_invalid(self):
         with patch.dict(os.environ,{'GA_MEASUREMENT_ID':'G-TEST123456'}):
             raw,on=configure_analytics((ROOT/'static/index.html').read_bytes())
-        self.assertTrue(on);self.assertIn(b'G-TEST123456',raw);self.assertIn(b'analytics-notice',raw);self.assertIn(b'vote_success',raw);self.assertIn(b'word_search',raw)
+        self.assertTrue(on);self.assertIn(b'G-TEST123456',raw);self.assertNotIn(b'analytics-notice',raw);self.assertIn(b"localStorage.getItem(key)==='denied'?'denied':'granted'",raw);self.assertIn(b'vote_success',raw);self.assertIn(b'word_search',raw)
         with patch.dict(os.environ,{'GA_MEASUREMENT_ID':'G-<script>'}):
             with self.assertRaises(ValueError):configure_analytics(raw)
     def test_startup_csp_and_compression(self):
