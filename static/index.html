@@ -778,13 +778,13 @@ let lastStateTime=0,previewRendered=false;
 function loadingStatus(message){if(!$('initial-loading').hidden)$('loading-status').textContent=message;}
 function finishInitialLoading(){const loader=$('initial-loading');if(loader.hidden)return;loader.hidden=true;loader.setAttribute('aria-busy','false');loader.closest('.app').classList.remove('is-loading');$('history-trigger').disabled=false;}
 function applyState(data,preview=false){
+ if(!preview&&!data.maintenance)recordStats(data);
  // A public snapshot may arrive after a personalized SSE update. Never replace
  // a newer round, and do not enable authenticated controls for a preview.
  if(data.serverTime<lastStateTime||data.attempt<attempt||(data.attempt===attempt&&phase==='results'&&data.phase==='vote'))return;
  const admissionChanged=preview!==previewRendered;previewRendered=preview;
  if(data.maintenance){stopRing();++searchVersion;setSearchBusy(false);finishInitialLoading();showInitialAnnouncement(data);$('history-trigger').hidden=true;connected=!preview;phase='maintenance';attempt=data.attempt;deadline=data.deadline;syncClock(data.serverTime);$('launch-wait').hidden=false;$('launch-title').textContent='メンテナンス中';$('launch-date').textContent=data.resumeAt?launchFormat.format(new Date(data.resumeAt))+' 再開予定（日本時間）':'';$('launch-count').textContent='';$('launch-note').textContent=data.announcement||'再開までお待ちください。';$('play').hidden=true;$('results').hidden=true;$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;return;}
 
- if(!preview)recordStats(data);
  finishInitialLoading();lastStateTime=data.serverTime;showInitialAnnouncement(data);
  const changed=admissionChanged||data.attempt!==attempt||data.phase!==phase;const wasDisconnected=!connected;const blockedChanged=ipBlocked!==!!data.ipBlocked;ipBlocked=!!data.ipBlocked;if(changed)voteError="";if(!preview&&data.turnstileSiteKey){if(data.phase==='vote')initTurnstile(data.turnstileSiteKey);else if(data.phase==='waiting')loadTurnstile().catch(()=>{});}connected=!preview;syncClock(data.serverTime,changed);deadline=data.deadline;VOTE_MS=data.voteMs;RESULT_MS=data.resultMs;
  round=data.round;letter=data.letter;attempt=data.attempt;phase=data.phase;participantCount=data.participants;if(phase==='vote')$('field-label').textContent=`${startingLabel(letter)}からはじまる言葉${data.cycle>=2?`（${data.cycle}周目）`:''}`;
