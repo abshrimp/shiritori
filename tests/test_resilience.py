@@ -48,7 +48,7 @@ class Resilience(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((await r.json())['admissionRequired']);sid=r.cookies['sid'].value
         async with a.get(self.server.make_url('/api/events')) as r:self.assertEqual(r.status,403)
         with patch.object(h,'verify',return_value=True) as verify:
-            async with a.post(self.server.make_url('/api/admit'),json={'token':'valid'},headers=dict(headers,Cookie='sid='+sid)) as r:
+            async with a.post(self.server.make_url('/api/admit'),json={'token':'valid','fingerprint':{'language':'ja-JP','timezone':'Asia/Tokyo','platform':'MacIntel','screenWidth':1440,'screenHeight':900,'pixelRatio':2,'touchPoints':0}},headers=dict(headers,Cookie='sid='+sid)) as r:
                 self.assertEqual(r.status,200);lease=r.cookies['admission'].value
             verify.assert_awaited_once_with('valid','192.0.2.1','connect')
         cookies='sid='+sid+'; admission='+lease
