@@ -103,8 +103,19 @@ def run(engine,executable=None):
                         assert abs(box['width']-size)<1 and abs(box['height']-size)<1,(width,selector,box)
                         assert box['x']>=0 and box['x']+box['width']<=width,(width,selector,box)
                 # Desktop manual choice survives mobile mode, which always follows the OS.
-                page.set_viewport_size({'width':1280,'height':844});page.locator('#theme-toggle').click()
+                page.set_viewport_size({'width':1280,'height':844})
+                page.emulate_media(reduced_motion='no-preference')
+                assert page.locator('body').evaluate("(el)=>getComputedStyle(el).transitionDuration")=='0.26s'
+                assert page.locator('.moon-icon').evaluate("(el)=>getComputedStyle(el).opacity")=='1'
+                page.locator('#theme-toggle').click()
                 expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                page.wait_for_function("() => getComputedStyle(document.body).backgroundColor==='rgb(16, 16, 16)' && getComputedStyle(document.querySelector('.moon-icon')).opacity==='0' && getComputedStyle(document.querySelector('.sun-icon')).opacity==='1'",timeout=5000)
+                page.locator('#theme-toggle').click()
+                page.wait_for_function("() => getComputedStyle(document.body).backgroundColor==='rgb(64, 88, 214)' && getComputedStyle(document.querySelector('.moon-icon')).opacity==='1' && getComputedStyle(document.querySelector('.sun-icon')).opacity==='0'",timeout=5000)
+                page.emulate_media(reduced_motion='reduce')
+                page.locator('#theme-toggle').click()
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                assert page.locator('body').evaluate("(el)=>getComputedStyle(el).transitionDuration")=='0s'
                 page.set_viewport_size({'width':390,'height':844})
                 expect(page.locator('#theme-toggle')).to_be_hidden()
                 expect(page.locator('html')).to_have_attribute('data-theme','light')
