@@ -387,19 +387,26 @@ def run(engine,executable=None):
                 state_requests=[]
                 def require_admission(route):
                     state_requests.append(1)
-                    if len(state_requests)==1:route.fulfill(json={'admissionRequired':True,'turnstileSiteKey':'test'})
-                    else:route.continue_()
+                    t=int(time.time()*1000)
+                    snapshot={**initial,'phase':'vote','result':None,'voted':None,'personal':None,'ipBlocked':False,'serverTime':t,'deadline':t+120000,'turnstileSiteKey':''}
+                    if len(state_requests)==1:route.fulfill(json={'admissionRequired':True,'turnstileSiteKey':'test','preview':snapshot})
+                    else:route.fulfill(json=snapshot)
                 auth.route('**/api/state',require_admission)
                 auth.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
                 auth.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');document.documentElement.dataset.testAdmissionReady='true';return 1},remove(){}};"))
                 auth.goto(base+'/',wait_until='domcontentloaded')
-                expect(auth.locator('#loading-status')).to_contain_text('接続中',timeout=10000)
-                expect(auth.locator('#initial-loading')).to_be_visible()
-                expect(auth.locator('#admission-loading')).to_be_hidden()
-                expect(auth.locator('#notice')).to_be_hidden()
                 expect(auth.locator('html')).to_have_attribute('data-test-admission-ready','true',timeout=15000)
+                expect(auth.locator('#initial-loading')).to_be_hidden()
+                expect(auth.locator('#play')).to_be_visible()
+                expect(auth.locator('#query')).to_be_disabled()
+                expect(auth.locator('#submit')).to_be_disabled()
+                expect(auth.locator('#history-trigger')).to_be_disabled()
+                expect(auth.locator('#notice')).to_have_text('接続中…')
+                expect(auth.locator('#admission-loading')).to_be_hidden()
+                assert len(state_requests)==1
                 auth.evaluate("() => window.finishMockAdmission()")
-                expect(auth.locator('#initial-loading')).to_be_hidden(timeout=10000)
+                expect(auth.locator('#query')).to_be_enabled(timeout=10000)
+                expect(auth.locator('#history-trigger')).to_be_enabled()
                 expect(auth.locator('#admission-box')).to_be_hidden()
                 auth.close()
                 # A completed vote challenge must disappear without discarding its token.
@@ -472,7 +479,9 @@ def run(engine,executable=None):
                 };""")
                 admission_needed=[False]
                 def reconnect_state(route):
-                    route.fulfill(json={'admissionRequired':True,'turnstileSiteKey':'test'} if admission_needed[0] else {**initial,'serverTime':int(time.time()*1000),'deadline':int(time.time()*1000)+120000})
+                    t=int(time.time()*1000)
+                    snapshot={**initial,'phase':'vote','result':None,'voted':None,'personal':None,'ipBlocked':False,'serverTime':t,'deadline':t+120000}
+                    route.fulfill(json={'admissionRequired':True,'turnstileSiteKey':'test','preview':snapshot} if admission_needed[0] else snapshot)
                 reconnect.route('**/api/state',reconnect_state)
                 reconnect.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
                 reconnect.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');document.documentElement.dataset.testAdmissionReady='true';return 1},remove(){}};"))
@@ -483,12 +492,32 @@ def run(engine,executable=None):
                 reconnect.evaluate('() => window.testReconnectStream.onerror()')
                 expect(reconnect.locator('html')).to_have_attribute('data-test-admission-ready','true',timeout=15000)
                 expect(reconnect.locator('#notice')).to_have_text('接続中…')
+                expect(reconnect.locator('#query')).to_be_disabled()
+                expect(reconnect.locator('#history-trigger')).to_be_disabled()
                 expect(reconnect.locator('#admission-loading')).to_be_hidden()
                 expect(reconnect.locator('#initial-loading')).to_be_hidden()
                 admission_needed[0]=False
                 reconnect.evaluate("() => window.finishMockAdmission()")
                 expect(reconnect.locator('#notice')).not_to_have_text('接続中…',timeout=10000)
                 reconnect.close()
+                # Deployment-only estimate must not be shown during an indefinite operator pause.
+                maintenance=context.new_page()
+                maintenance.add_init_script("window.EventSource=class extends EventTarget {close(){}}")
+                deployment=[True]
+                def maintenance_state(route):
+                    t=int(time.time()*1000)
+                    route.fulfill(json={**initial,'maintenance':True,'deploymentMaintenance':deployment[0],'phase':'paused','resumeAt':None,'announcement':'再開までお待ちください。','serverTime':t,'deadline':9007199254740991})
+                maintenance.route('**/api/state',maintenance_state)
+                maintenance.goto(base+'/')
+                expect(maintenance.locator('#launch-title')).to_have_text('メンテナンス中')
+                expect(maintenance.locator('#deployment-note')).to_have_text('1〜2分程度で再開する予定です。')
+                expect(maintenance.locator('#deployment-note')).to_be_visible()
+                deployment[0]=False
+                maintenance.reload()
+                expect(maintenance.locator('#launch-title')).to_have_text('メンテナンス中')
+                expect(maintenance.locator('#deployment-note')).to_be_hidden()
+                expect(maintenance.locator('#launch-note')).to_have_text('再開までお待ちください。')
+                maintenance.close()
                 print(engine.name,'browser flow passed',flush=True)
             finally:
                 try:

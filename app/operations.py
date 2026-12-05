@@ -11,7 +11,9 @@ def initialize(db):
 
 def control(db,t):
     rev,paused,resume,message,pause_at=db.execute('SELECT revision,paused,resume_at,message,pause_at FROM operator_control WHERE singleton=1').fetchone()
-    return {'revision':rev,'maintenance':bool(paused and (pause_at is None or t>=pause_at) and (resume is None or t<resume)),'resumeAt':resume,'announcement':message}
+    maintenance=bool(paused and (pause_at is None or t>=pause_at) and (resume is None or t<resume))
+    # Only deployment drain schedules an owned pause_at; manual pauses do not.
+    return {'revision':rev,'maintenance':maintenance,'deploymentMaintenance':maintenance and pause_at is not None and resume is None,'resumeAt':resume,'announcement':message}
 
 
 def trim_operator_log(db,t,days=365,maximum=10000):

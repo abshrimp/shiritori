@@ -11,7 +11,12 @@
 <!-- SEO_HEAD -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&amp;display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://challenges.cloudflare.com" crossorigin>
+<link id="game-font" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&amp;display=swap" rel="stylesheet" media="print">
+<script>
+(()=>{const font=document.getElementById('game-font');const enable=()=>{font.media='all';};font.addEventListener('load',enable,{once:true});if(font.sheet)enable();})();
+</script>
+<noscript><link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&amp;display=swap" rel="stylesheet"></noscript>
 <style>
 :root{--blue:#4058d6;--yellow:#ffd43b;--ink:#171c35;--muted:#7f86a2;--pale:#f1f3ff;--line:#e2e6f7;--white:#fff;--timer:25;--result-radius:60px; font-family:"Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Maru Gothic Pro","Yu Gothic", "Noto Sans CJK JP",sans-serif;color:var(--ink);font-synthesis:weight}
 *{box-sizing:border-box}body{margin:0;background:var(--blue);cursor:default}button,input{font:inherit}button{border:0}button:focus-visible,input:focus-visible{outline:3px solid #a6b0ff;outline-offset:3px}svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.13em;flex-shrink:0}[hidden]{display:none!important}
@@ -305,6 +310,7 @@ button:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offs
 <h2 id="launch-title">まもなく、しりとり開始。</h2>
 <p class="launch-date" id="launch-date"></p>
 <div class="launch-count" id="launch-count" role="timer" aria-live="off"></div>
+<p class="launch-note" id="deployment-note" hidden>1〜2分程度で再開する予定です。</p>
 <p class="launch-note" id="launch-note" role="status">開始時刻になると自動的にゲームが始まります。</p>
 </main>
 <main class="play" id="play" hidden>
@@ -633,9 +639,9 @@ function historyWordLink(cls,word,reading,key){if(key.startsWith('redacted:'))re
 function archiveRow(r){unpack(r);const row=make('li','archive-row feedback-in'),name=historyWordLink('archive-name',r.word,r.reading,r.id),meta=make('div','archive-meta'),time=make('time','archive-time',archiveTime(r.at));row.dataset.round=String(r.round);time.dateTime=new Date(r.at).toISOString();name.append(make('strong','',r.word),make('small','',displayReading([r.word,r.reading,r.id])));meta.append(make('span','archive-round',`#${r.round}`),time);row.append(name,meta);return row;}
 function showArchiveCount(total){$('archive-count').textContent=total===null?`${archiveLoaded.toLocaleString('ja-JP')} 件${archiveCursor!==null?'（表示中）':''}`:`${total.toLocaleString('ja-JP')} 件`;$('archive-empty').hidden=archiveLoaded!==0||archiveCursor!==null;$('archive-more').hidden=archiveCursor===null;}
 function finishArchive(version){if(version!==archiveVersion)return;setArchiveBusy(false);if(archiveRefreshPending&&archiveDialog.open){archiveRefreshPending=false;refreshArchive();}}
-async function drawArchive(append=false){if(append&&archiveBusy)return;const before=append?archiveCursor:0;if(append&&before===null)return;const version=++archiveVersion;setArchiveBusy(true,append);try{const data=await api('history?'+new URLSearchParams({q:archiveQuery.value,before}));if(version!==archiveVersion)return;archiveCursor=data.next;if(!append){archiveList.replaceChildren();archiveLoaded=0;}const frag=document.createDocumentFragment();for(const r of data.items)frag.append(archiveRow(r));archiveList.append(frag);archiveLoaded+=data.items.length;showArchiveCount(data.total);}catch(e){if(version===archiveVersion)$('archive-count').textContent='履歴を取得できませんでした';}finally{finishArchive(version);}}
+async function drawArchive(append=false){if(previewRendered||append&&archiveBusy)return;const before=append?archiveCursor:0;if(append&&before===null)return;const version=++archiveVersion;setArchiveBusy(true,append);try{const data=await api('history?'+new URLSearchParams({q:archiveQuery.value,before}));if(version!==archiveVersion)return;archiveCursor=data.next;if(!append){archiveList.replaceChildren();archiveLoaded=0;}const frag=document.createDocumentFragment();for(const r of data.items)frag.append(archiveRow(r));archiveList.append(frag);archiveLoaded+=data.items.length;showArchiveCount(data.total);}catch(e){if(version===archiveVersion)$('archive-count').textContent='履歴を取得できませんでした';}finally{finishArchive(version);}}
 async function refreshArchive(){
- if(!archiveDialog.open)return;
+ if(previewRendered||!archiveDialog.open)return;
  if(archiveBusy){archiveRefreshPending=true;return;}
  const version=++archiveVersion,q=archiveQuery.value,first=archiveList.firstElementChild,head=first?Number(first.dataset.round):0;
  archiveBusy=true;$('archive-more').disabled=true;
@@ -769,29 +775,32 @@ function stopRing(){if(ringFrame!==null)cancelAnimationFrame(ringFrame);ringFram
 function animateRing(){ringFrame=null;if(document.hidden||phase!=='vote'||ringMotion.matches)return;const remaining=Math.max(0,deadline-Date.now()-clockOffset);renderRing(remaining);if(remaining>0)ringFrame=requestAnimationFrame(animateRing);}
 function resetRing(){stopRing();lastRingOffset=null;const remaining=Math.max(0,deadline-Date.now()-clockOffset);renderRing(ringMotion.matches?Math.ceil(remaining/1000)*1000:remaining);}
 ringMotion.addEventListener('change',()=>{stopRing();if(!document.hidden)tick();});
-let lastStateTime=0;
+let lastStateTime=0,previewRendered=false;
 function loadingStatus(message){if(!$('initial-loading').hidden)$('loading-status').textContent=message;}
 function finishInitialLoading(){const loader=$('initial-loading');if(loader.hidden)return;loader.hidden=true;loader.setAttribute('aria-busy','false');loader.closest('.app').classList.remove('is-loading');$('history-trigger').disabled=false;}
-function applyState(data){
- if(data.maintenance){stopRing();++searchVersion;setSearchBusy(false);finishInitialLoading();showInitialAnnouncement(data);$('history-trigger').hidden=true;connected=true;phase='maintenance';attempt=data.attempt;deadline=data.deadline;syncClock(data.serverTime);$('launch-wait').hidden=false;$('launch-title').textContent='メンテナンス中';$('launch-date').textContent=data.resumeAt?launchFormat.format(new Date(data.resumeAt))+' 再開予定（日本時間）':'';$('launch-count').textContent='';$('launch-note').textContent=data.announcement||'再開までお待ちください。';$('play').hidden=true;$('results').hidden=true;$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;return;}
-
- recordStats(data);
+function applyState(data,preview=false){
+ if(!preview&&!data.maintenance)recordStats(data);
+ // A public snapshot may arrive after a personalized SSE update. Never replace
+ // a newer round, and do not enable authenticated controls for a preview.
  if(data.serverTime<lastStateTime||data.attempt<attempt||(data.attempt===attempt&&phase==='results'&&data.phase==='vote'))return;
+ const admissionChanged=preview!==previewRendered;previewRendered=preview;
+ if(data.maintenance){stopRing();++searchVersion;setSearchBusy(false);finishInitialLoading();showInitialAnnouncement(data);$('history-trigger').hidden=true;connected=!preview;phase='maintenance';attempt=data.attempt;deadline=data.deadline;syncClock(data.serverTime);$('launch-wait').hidden=false;$('launch-title').textContent='メンテナンス中';$('launch-date').textContent=data.resumeAt?launchFormat.format(new Date(data.resumeAt))+' 再開予定（日本時間）':'';$('launch-count').textContent='';$('deployment-note').hidden=!data.deploymentMaintenance;$('launch-note').textContent=data.announcement||'再開までお待ちください。';$('play').hidden=true;$('results').hidden=true;$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;return;}
+
  finishInitialLoading();lastStateTime=data.serverTime;showInitialAnnouncement(data);
- const changed=data.attempt!==attempt||data.phase!==phase;const wasDisconnected=!connected;const blockedChanged=ipBlocked!==!!data.ipBlocked;ipBlocked=!!data.ipBlocked;if(changed)voteError="";if(data.turnstileSiteKey){if(data.phase==='vote')initTurnstile(data.turnstileSiteKey);else if(data.phase==='waiting')loadTurnstile().catch(()=>{});}connected=true;syncClock(data.serverTime,changed);deadline=data.deadline;VOTE_MS=data.voteMs;RESULT_MS=data.resultMs;
+ const changed=admissionChanged||data.attempt!==attempt||data.phase!==phase;const wasDisconnected=!connected;const blockedChanged=ipBlocked!==!!data.ipBlocked;ipBlocked=!!data.ipBlocked;if(changed)voteError="";if(!preview&&data.turnstileSiteKey){if(data.phase==='vote')initTurnstile(data.turnstileSiteKey);else if(data.phase==='waiting')loadTurnstile().catch(()=>{});}connected=!preview;syncClock(data.serverTime,changed);deadline=data.deadline;VOTE_MS=data.voteMs;RESULT_MS=data.resultMs;
  round=data.round;letter=data.letter;attempt=data.attempt;phase=data.phase;participantCount=data.participants;if(phase==='vote')$('field-label').textContent=`${startingLabel(letter)}からはじまる言葉${data.cycle>=2?`（${data.cycle}周目）`:''}`;
- $('launch-wait').hidden=phase!=='waiting';$('history-trigger').hidden=phase==='waiting';
+ $('launch-wait').hidden=phase!=='waiting';$('history-trigger').hidden=phase==='waiting';$('history-trigger').disabled=preview;
  rollNumber($('round'),round,true);rollNumber($('people-count'),participantCount,true,true);$('people').setAttribute('aria-label',`参加人数 ${participantCount.toLocaleString('ja-JP')}人・自分の統計を表示`);
  if(phase==='waiting'){showLaunchWait(deadline);switchStatus('people');$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;tick();return;}
 
- if(changed){wordMeta.clear();++searchVersion;setSearchBusy(false);history=data.history.map(unpack);selection=null;options=[];candidatePage=0;voted=unpack(data.voted);if(phase==='results'){showResults(data);if(data.result?.ranks?.length)refreshArchive();}else{$('letter').textContent=$('prefix').textContent=letter;$('query').value='';$('play').hidden=false;$('results').hidden=true;switchStatus('people');drawHistory();resetRing();$('play').classList.remove('round-enter');void $('play').offsetWidth;$('play').classList.add('round-enter');drawOptions(voted?[voted]:[],!!voted,false);}}
+ if(changed){wordMeta.clear();++searchVersion;setSearchBusy(false);history=data.history.map(unpack);selection=null;options=[];candidatePage=0;voted=unpack(data.voted);if(phase==='results'){showResults(data);if(!preview&&data.result?.ranks?.length)refreshArchive();}else{$('letter').textContent=$('prefix').textContent=letter;$('query').value='';$('play').hidden=false;$('results').hidden=true;switchStatus('people');drawHistory();resetRing();$('play').classList.remove('round-enter');void $('play').offsetWidth;$('play').classList.add('round-enter');drawOptions(voted?[voted]:[],!!voted,false);}}
  else if(data.voted&&!voted){++searchVersion;setSearchBusy(false);voted=unpack(data.voted);selection=voted;drawOptions(options.length?options:[voted]);}
- if(wasDisconnected&&phase!=='results'&&archiveDialog.open)refreshArchive();
- if(ipBlocked&&searching){++searchVersion;setSearchBusy(false);drawOptions([]);}if((blockedChanged||wasDisconnected)&&phase==='vote'&&options.length)drawOptions(options);syncSearchControls();refreshVoteButton();refreshNotice();tick();
+ if(!preview&&wasDisconnected&&phase!=='results'&&archiveDialog.open)refreshArchive();
+ if(ipBlocked&&searching){++searchVersion;setSearchBusy(false);drawOptions([]);}if((blockedChanged||wasDisconnected)&&phase==='vote'&&options.length)drawOptions(options);syncSearchControls();refreshVoteButton();if(preview)setNotice('接続中…',true);else refreshNotice();tick();
 }
 let launchDeadline=0;
 const launchFormat=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-function showLaunchWait(value){$('launch-title').textContent='まもなく、しりとり開始。';launchDeadline=value;$('launch-wait').hidden=false;$('history-trigger').hidden=true;$('play').hidden=true;$('results').hidden=true;$('launch-date').textContent=launchFormat.format(new Date(value))+' 開始（日本時間）';updateLaunch();}
+function showLaunchWait(value){$('deployment-note').hidden=true;$('launch-title').textContent='まもなく、しりとり開始。';launchDeadline=value;$('launch-wait').hidden=false;$('history-trigger').hidden=true;$('play').hidden=true;$('results').hidden=true;$('launch-date').textContent=launchFormat.format(new Date(value))+' 開始（日本時間）';updateLaunch();}
 function updateLaunch(){const seconds=Math.max(0,Math.ceil((launchDeadline-Date.now()-clockOffset)/1000));const d=Math.floor(seconds/86400),h=Math.floor(seconds/3600)%24,m=Math.floor(seconds/60)%60,s=seconds%60;const digits=[h,m,s].map(n=>String(n).padStart(2,'0')).join(':');$('launch-count').textContent=(d?d+'日 ':'')+digits;$('launch-note').textContent=seconds?'開始時刻になると自動的にゲームが始まります。':'ゲームに接続しています…';}
 function tick(){if(!$('launch-wait').hidden&&phase!=='maintenance')updateLaunch();const remaining=Math.max(0,deadline-Date.now()-clockOffset),seconds=Math.ceil(remaining/1000);if(phase==='vote'){if($('seconds').textContent!==String(seconds))$('seconds').textContent=seconds;if(ringMotion.matches){stopRing();renderRing(seconds*1000);}else if(ringFrame===null&&!document.hidden&&remaining>0)animateRing();if(!seconds){stopRing();renderRing(0);$('submit').disabled=true;$('query').disabled=true;document.querySelector('.search-btn').disabled=true;}}else{stopRing();if(phase==='results')setOpeningCountdown(seconds);}}
 function syncClock(serverTime,force=false){const sample=serverTime-Date.now();if(force||Math.abs(sample-clockOffset)>750)clockOffset=sample;else if(Math.abs(sample-clockOffset)>40)clockOffset+=.2*(sample-clockOffset);}
@@ -800,7 +809,17 @@ function disconnected(){loadingStatus('接続を再試行しています…');co
 function clearTransport(){if(stream)stream.close();stream=null;streamReady=false;clearTimeout(retryTimer);clearTimeout(fallbackTimer);clearTimeout(watchdog);}
 function armWatchdog(){clearTimeout(watchdog);watchdog=setTimeout(()=>{if(stream)streamFailed(stream)},25000);}
 function scheduleFallback(delay){clearTimeout(fallbackTimer);if(!document.hidden&&!streamReady)fallbackTimer=setTimeout(fallback,delay);}
-async function fallback(){if(streamReady||document.hidden||fetching||booting)return;fetching=true;try{const data=await api('state');if(data.admissionRequired){loadingStatus('接続中…');await admitConnection(data.turnstileSiteKey);return;}fallbackFailures=0;if(!streamReady&&!document.hidden)applyState(data);}catch(e){fallbackFailures++;if(!streamReady)disconnected();}finally{fetching=false;if(!streamReady&&!document.hidden){const remain=deadline-Date.now()-clockOffset;scheduleFallback(connected?Math.max(800,Math.min(5000,remain+100))+Math.random()*400:Math.min(30000,5000*2**Math.min(3,fallbackFailures))+Math.random()*3000);}}}
+async function finishAdmission(data){
+ if(!data.admissionRequired)return data;
+ if(data.turnstileSiteKey)loadTurnstile().catch(()=>{});
+ if(data.preview)applyState(data.preview,true);
+ loadingStatus('接続中…');
+ await admitConnection(data.turnstileSiteKey);
+ const authenticated=await api('state');
+ if(authenticated.admissionRequired)throw new Error('接続認証が必要です');
+ return authenticated;
+}
+async function fallback(){if(streamReady||document.hidden||fetching||booting)return;fetching=true;try{let data=await api('state');if(streamReady||document.hidden)return;data=await finishAdmission(data);fallbackFailures=0;if(!streamReady&&!document.hidden)applyState(data);}catch(e){fallbackFailures++;if(!streamReady)disconnected();}finally{fetching=false;if(!streamReady&&!document.hidden){const remain=deadline-Date.now()-clockOffset;scheduleFallback(connected?Math.max(800,Math.min(5000,remain+100))+Math.random()*400:Math.min(30000,5000*2**Math.min(3,fallbackFailures))+Math.random()*3000);}}}
 function streamFailed(current){if(stream!==current)return;stream?.close();stream=null;streamReady=false;clearTimeout(watchdog);disconnected();failures++;scheduleFallback(300+Math.random()*1700);clearTimeout(retryTimer);retryTimer=setTimeout(connectStream,Math.min(30000,1000*2**Math.min(5,failures-1))*(.5+Math.random()*.5));}
 // Keep the SSE baseline separate from HTTP vote/state responses and from the rendered UI.
 function mergeStreamState(base,patch){
@@ -810,10 +829,10 @@ function mergeStreamState(base,patch){
  if(patch.h){const [drop,append]=patch.h;if(!Array.isArray(base.history)||!Number.isInteger(drop)||drop<0||drop>base.history.length||!Array.isArray(append))throw new Error('Invalid SSE history delta');next.history=base.history.slice(drop).concat(append);}
  return next;
 }
-let booting=false;async function connectStream(){if(document.hidden||stream||booting)return;if(!window.EventSource){scheduleFallback(0);return;}booting=true;try{let data=await api('state');if(data.admissionRequired){await admitConnection(data.turnstileSiteKey);data=await api('state');}if(data.admissionRequired)throw new Error('接続認証が必要です');if(document.hidden)return;applyState(data);}catch(e){disconnected();failures++;clearTimeout(retryTimer);retryTimer=setTimeout(connectStream,Math.min(60000,2000*2**Math.min(5,failures-1))*(.7+Math.random()*.6));return;}finally{booting=false;}if(document.hidden||stream)return;const current=new EventSource('/api/events?v=2');let streamBase=null;stream=current;armWatchdog();const receive=(e,delta)=>{if(stream!==current)return;try{const message=JSON.parse(e.data);streamBase=delta?mergeStreamState(streamBase,message):message;streamReady=true;failures=0;clearTimeout(fallbackTimer);applyState(streamBase);armWatchdog();}catch{streamFailed(current);}};current.addEventListener('state',e=>receive(e,false));current.addEventListener('delta',e=>receive(e,true));current.addEventListener('tick',e=>{if(stream!==current)return;try{const data=JSON.parse(e.data);if(data.attempt===attempt&&data.phase===phase){syncClock(data.serverTime);participantCount=data.participants;rollNumber($('people-count'),participantCount,true,true);$('people').setAttribute('aria-label',`参加人数 ${participantCount.toLocaleString('ja-JP')}人・自分の統計を表示`);}armWatchdog();}catch{streamFailed(current);}});current.onerror=()=>streamFailed(current);}
+let booting=false;async function connectStream(){if(document.hidden||stream||booting)return;if(fetching){clearTimeout(retryTimer);retryTimer=setTimeout(connectStream,250);return;}if(!window.EventSource){scheduleFallback(0);return;}booting=true;try{let data=await api('state');if(document.hidden)return;data=await finishAdmission(data);if(document.hidden)return;applyState(data);}catch(e){disconnected();failures++;clearTimeout(retryTimer);retryTimer=setTimeout(connectStream,Math.min(60000,2000*2**Math.min(5,failures-1))*(.7+Math.random()*.6));return;}finally{booting=false;}if(document.hidden||stream)return;const current=new EventSource('/api/events?v=2');let streamBase=null;stream=current;armWatchdog();const receive=(e,delta)=>{if(stream!==current)return;try{const message=JSON.parse(e.data);streamBase=delta?mergeStreamState(streamBase,message):message;streamReady=true;failures=0;clearTimeout(fallbackTimer);applyState(streamBase);armWatchdog();}catch{streamFailed(current);}};current.addEventListener('state',e=>receive(e,false));current.addEventListener('delta',e=>receive(e,true));current.addEventListener('tick',e=>{if(stream!==current)return;try{const data=JSON.parse(e.data);if(data.attempt===attempt&&data.phase===phase){syncClock(data.serverTime);participantCount=data.participants;rollNumber($('people-count'),participantCount,true,true);$('people').setAttribute('aria-label',`参加人数 ${participantCount.toLocaleString('ja-JP')}人・自分の統計を表示`);}armWatchdog();}catch{streamFailed(current);}});current.onerror=()=>streamFailed(current);}
 document.addEventListener('visibilitychange',()=>{clearTimeout(hiddenTimer);if(document.hidden){stopRing();hiddenTimer=setTimeout(()=>{clearTransport();disconnected();},15000);}else{tick();if(!streamReady){clearTransport();connectStream();}}});
 window.addEventListener('pagehide',()=>{stopRing();clearTransport();});window.addEventListener('pageshow',()=>{if(!document.hidden){tick();if(!stream)connectStream();}});
-$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;$('notice').textContent='接続中…';$('submit-label').textContent='言葉を選択してください';$('options').replaceChildren();setTimeout(connectStream,Math.random()*1500);setInterval(()=>{if(!document.hidden)tick()},100);
+$('query').disabled=true;$('submit').disabled=true;document.querySelector('.search-btn').disabled=true;$('notice').textContent='接続中…';$('submit-label').textContent='言葉を選択してください';$('options').replaceChildren();connectStream();setInterval(()=>{if(!document.hidden)tick()},100);
 })();
 </script>
 </body>
