@@ -105,7 +105,7 @@ button,button *,a[href],a[href] *{cursor:pointer}
 /* Align the hash optically with the round number. */
 .hash{display:grid;place-items:center;line-height:1;transform:translateY(-1px)}
 /* A short entrance on return from results, without delaying the next round. */
-.play.round-enter{animation:round-enter .24s cubic-bezier(.2,.7,.3,1) both}
+.play.round-enter{animation:round-enter .36s cubic-bezier(.2,.7,.3,1) both}
 @keyframes round-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.play.round-enter{animation:none}}
 
@@ -171,7 +171,7 @@ button,button *,a[href],a[href] *{cursor:pointer}
 @media(min-width:701px){.meta .pill{height:34px}}
 .status-switch>.status-outgoing{position:absolute;left:0;top:50%;transform:translateY(-50%);pointer-events:none}
 /* Fade the opening screen in when it becomes visible, matching the return transition. */
-.results:not([hidden]){animation:round-enter .24s cubic-bezier(.2,.7,.3,1) both}
+.results:not([hidden]){animation:round-enter .36s cubic-bezier(.2,.7,.3,1) both}
 @media(prefers-reduced-motion:reduce){.results:not([hidden]){animation:none}}
 /* Align the label, digit reel and unit independently on one centerline. */
 #opening .opening-label,#opening .opening-unit{display:block;line-height:1.24;flex:none}
