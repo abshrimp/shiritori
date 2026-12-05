@@ -125,6 +125,10 @@ def run(engine,executable=None):
                 expect(page.locator('#query')).to_be_focused()
                 assert page.locator('#history-trigger').bounding_box()['height']>=40
                 assert page.locator('#status-switch').bounding_box()['height']>=40
+                page.set_viewport_size({'width':1280,'height':844})
+                assert page.locator('#history-trigger').bounding_box()['height']==34
+                assert page.locator('#status-switch').bounding_box()['height']==34
+                page.set_viewport_size({'width':390,'height':844})
                 expect(notice).to_be_hidden()  # SSE round transitions must not reopen it.
                 page.emulate_media(reduced_motion='no-preference')
                 ring=page.locator('#progress')
