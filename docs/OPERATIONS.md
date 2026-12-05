@@ -288,7 +288,7 @@ python3 -m tools.build_audited_dictionary \
   ../dictionary-2026-12-05-quality.sqlite3.gz \
   ../shiritori-display-resolved.db ../shiritori-display-audit-resolved.csv \
   ../nicopedia_2024/header ../nicoime/nicoime_msime.txt ../shiritori-audited-v3 \
-  --tag dictionary-2026-12-06-audited-v3-1
+  --tag dictionary-YYYY-MM-DD-audited-next
 ```
 
 ### 監査済み辞書キットの導入
