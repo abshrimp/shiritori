@@ -1,11 +1,11 @@
 {
-  "tag": "dictionary-2026-12-05-kana",
-  "asset": "dictionary-2026-12-05-kana.sqlite3.gz",
-  "url": "https://github.com/abshrimp/shiritori/releases/download/dictionary-2026-12-05-kana/dictionary-2026-12-05-kana.sqlite3.gz",
-  "compressed_size": 34079285,
-  "compressed_sha256": "a30e84c0f061d7d8a4d5dfcc3546d9bc99d69ba824c29b4f503f96bf0b63c673",
-  "sqlite_size": 129994752,
-  "sqlite_sha256": "12348e93eac2c2683648564cdc67047df1afa36a4d0b91acfc35217e06058c46",
-  "entries": 394286,
-  "jmdict_entries": 170580
+  "tag": "dictionary-2026-12-05",
+  "asset": "dictionary-2026-12-05-quality.sqlite3.gz",
+  "url": "https://github.com/abshrimp/shiritori/releases/download/dictionary-2026-12-05/dictionary-2026-12-05-quality.sqlite3.gz",
+  "compressed_size": 33486975,
+  "compressed_sha256": "935f664611799300e504cbaf1d54a9db8fa59cb3c64f1169a0e3e33dc716b003",
+  "sqlite_size": 126078976,
+  "sqlite_sha256": "c79e5643ea28a2ebf5b46100e13e14588caaf4e6649a6ac6749a1ea553da5002",
+  "entries": 393467,
+  "jmdict_entries": 170574
 }
