@@ -35,6 +35,9 @@ def run(engine,executable=None):
                 expect(page.locator('#play')).to_be_hidden()
                 expect(page.locator('#history-trigger')).to_be_disabled()
                 # The route callback is dispatched while Playwright is processing page events.
+                for _ in range(80):
+                    if pending:break
+                    page.wait_for_timeout(25)
                 assert len(pending)==1
                 pending[0].continue_();page.unroute('**/api/state')
                 expect(page.locator('#launch-wait')).to_be_visible(timeout=10000)
