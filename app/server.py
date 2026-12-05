@@ -1,5 +1,6 @@
 import os, sqlite3, time, threading, secrets, json, re, pathlib, logging, urllib.parse, sys
 from app.import_dictionary import norm
+from app.priority_dictionary import has_priority
 from app.security import Security, digest
 import hmac
 from contextlib import closing
@@ -106,6 +107,19 @@ class Game:
         if key not in self.pool_cache:self.pool_cache[key]=self.db.execute('SELECT min(coalesce(u.n,0))'+base,chars).fetchone()[0]
         minimum=self.pool_cache[key]
         return base,chars,minimum
+    def auto_word(self,base,chars,minimum):
+        args=(*chars,minimum)
+        eligible=base+' AND coalesce(u.n,0)=?'
+        if has_priority(self.db,'lex'):
+            weighted=eligible.replace(' WHERE ',' LEFT JOIN lex.auto_priority p ON p.id=w.id WHERE ',1)
+            candidates=self.db.execute('SELECT w.id,coalesce(p.weight,1)'+weighted+' AND w.jmdict=1 ORDER BY w.id',args).fetchall()
+            if candidates:
+                ticket=secrets.randbelow(sum(r[1] for r in candidates))
+                for id,weight in candidates:
+                    if ticket<weight:return self.db.execute('SELECT w.*,0 AS n FROM lex.words w WHERE w.id=?',(id,)).fetchone()
+                    ticket-=weight
+        # Older dictionary releases, or no eligible JMdict word: preserve the original behavior.
+        return self.db.execute('SELECT w.*,0 AS n'+eligible+' ORDER BY w.jmdict DESC,random() LIMIT 1',args).fetchone()
     def presence(self,t):
         if self.live_count is not None:return self.live_count
         self.online={k:v for k,v in self.online.items() if t-v<15000};return len(self.online)
@@ -148,7 +162,7 @@ class Game:
                     if auto and not impaired:
                         base,chars,m=self.pool(s)
                         if m is not None:
-                            row=self.db.execute('SELECT w.*,0 AS n'+base+' AND coalesce(u.n,0)=? ORDER BY w.jmdict DESC,random() LIMIT 1',(*chars,m)).fetchone()
+                            row=self.auto_word(base,chars,m)
                             if row:rows=[row]
                     winner=rows[0] if rows else None
                     observed=self.presence(t)
@@ -192,7 +206,7 @@ class Game:
             pending.replace(self.dictionary)
             self.db.execute('ATTACH DATABASE ? AS lex',(self.dictionary.as_uri()+'?mode=ro',))
             self.db.execute('SELECT 1 FROM lex.words LIMIT 1').fetchone()
-            logging.info('Nico dictionary activated at round boundary')
+            logging.info('Dictionary update activated at round boundary')
         except Exception:
             logging.exception('dictionary activation failed')
             if backup.exists():
