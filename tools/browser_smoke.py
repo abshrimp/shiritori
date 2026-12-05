@@ -135,6 +135,18 @@ def run(engine,executable=None):
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
                 assert page.evaluate("""() => ['.search','#query','#prefix','.field-label','.field-label svg','.archive-search','.archive-search svg','#archive-query'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='text')""")
                 assert page.evaluate("""() => ['.clock','.clock-ring','#progress','#letter','#seconds','.clock-label','.notice','.next-placeholder'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
+                # Check actual hit targets, not only the declared cursor on elements.
+                assert page.evaluate("""() => {
+                    const regions=[['.search-btn','pointer'],['#submit','pointer'],['#status-switch','pointer'],['#prefix','text'],['#query','text'],['#letter','default']];
+                    return regions.every(([selector,cursor])=>{
+                        const el=document.querySelector(selector),r=el.getBoundingClientRect();
+                        return [.25,.5,.75].every(f=>{
+                            const x=r.left+r.width*f,y=r.top+r.height/2;
+                            const hit=document.elementFromPoint(x,y);
+                            return hit && getComputedStyle(hit).cursor===cursor;
+                        });
+                    });
+                }""")
                 page.locator('#prefix').click()
                 expect(page.locator('#query')).to_be_focused()
                 assert page.locator('#history-trigger').bounding_box()['height']>=40
