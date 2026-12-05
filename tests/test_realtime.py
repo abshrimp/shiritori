@@ -40,6 +40,31 @@ class Realtime(unittest.IsolatedAsyncioTestCase):
         r=await s.get(self.server.make_url('/api/events'));self.responses.append(r);self.assertEqual(r.status,200);return r,await event(r)
     async def vote(self,s,id='j:1'):
         async with s.post(self.server.make_url('/api/vote'),headers={'X-Shiritori':'1'},json={'attempt':1,'id':id}) as r:return r.status,await r.json()
+    async def test_stream_network_cap_and_cleanup(self):
+        h=self.app.hub;h.max_per_ip=1;self.app.sec.ipv6_prefix=128
+        a=self.session('2001:db8:1::1');b=self.session('2001:db8:1::2');c=self.session('2001:db8:2::1')
+        ra,_=await self.stream(a)
+        async with b.get(self.server.make_url('/api/events')) as r:self.assertEqual(r.status,429)
+        await self.stream(c)
+        self.assertEqual(len(h.networks['2001:db8:1::/64']),1)
+        ra.close()
+        # Push a frame to trigger disconnect detection even if the participant count is unchanged.
+        for _ in range(20):
+            h.broadcast();await asyncio.sleep(.05)
+            if '2001:db8:1::/64' not in h.networks:break
+        self.assertNotIn('2001:db8:1::/64',h.networks)
+        await self.stream(b)
+    async def test_stream_full_still_allows_bounded_polling(self):
+        h=self.app.hub;h.max_streams=1;h.max_fallback=1
+        await self.stream(self.session('192.0.2.1'))
+        b=self.session('192.0.2.2');c=self.session('192.0.2.3')
+        async with b.get(self.server.make_url('/api/state')) as r:self.assertEqual(r.status,200)
+        async with c.get(self.server.make_url('/api/state')) as r:self.assertEqual(r.status,429)
+        self.assertEqual(len(h.fallback),1)
+    async def test_stream_browser_cap(self):
+        h=self.app.hub;h.max_per_client=2
+        a=self.session('192.0.2.4');await self.stream(a);await self.stream(a)
+        async with a.get(self.server.make_url('/api/events')) as r:self.assertEqual(r.status,429)
     async def test_stream_vote_private_and_transition(self):
         a,b,c=[self.session(ip) for ip in ('192.0.2.1','192.0.2.2','192.0.2.1')]
         ra,sa=await self.stream(a);rb,sb=await self.stream(b);rc,sc=await self.stream(c)
