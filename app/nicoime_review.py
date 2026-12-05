@@ -7,6 +7,8 @@ import re
 import shutil
 import sqlite3
 import tempfile
+import unicodedata
+from xml.etree import ElementTree as ET
 from contextlib import closing
 from io import TextIOWrapper
 from pathlib import Path
@@ -148,7 +150,67 @@ def nico_id(word, reading):
     return 'n:' + json.dumps([word, reading], ensure_ascii=False, separators=(',', ':'))
 
 
-def add_candidates(db, candidates, decisions=None):
+def confirm_pairs(candidates):
+    """Require independent lexical evidence for the exact spelling/reading.
+    
+    Only a JMdict noun sense whose spelling and reading restrictions match
+    qualifies. Do not infer equivalence from a reading alone. Network or
+    parsing errors abort the review transaction rather than rejecting words.
+    """
+    from app.priority_dictionary import BoundedReader, download
+    from app.import_dictionary import norm
+    wanted = set(candidates)
+    if not wanted:
+        return set()
+    surfaces = {word for word, _ in wanted}
+    confirmed = set()
+    with tempfile.TemporaryDirectory(prefix='nico-evidence-') as directory:
+        source = Path(directory) / 'JMdict.gz'
+        download(source)
+        with gzip.open(source, 'rb') as stream:
+            events = iter(ET.iterparse(BoundedReader(stream), events=('start','end')))
+            _, root = next(events)
+            if root.tag != 'JMdict':
+                raise ValueError('Invalid JMdict evidence')
+            total = 0
+            for event, entry in events:
+                if event != 'end' or entry.tag != 'entry':
+                    continue
+                total += 1
+                spellings = {k.findtext('keb') for k in entry.findall('k_ele')}
+                for reading in entry.findall('r_ele'):
+                    reb = reading.findtext('reb') or ''
+                    rd = norm(reb)
+                    restricted = {r.text for r in reading.findall('re_restr')}
+                    allowed = set() if reading.find('re_nokanji') is not None else (restricted or spellings)
+                    possible = (allowed | {reb}) & surfaces
+                    if not possible:
+                        continue
+                    pos = set()
+                    for sense in entry.findall('sense'):
+                        pos = {p.text for p in sense.findall('pos')} or pos
+                        if not pos & {'noun (common) (futsuumeishi)', 'proper noun'}:
+                            continue
+                        if any(p.text in ('obsolete term','archaic') for p in sense.findall('misc')):
+                            continue
+                        kr = {k.text for k in sense.findall('stagk')}
+                        rr = {r.text for r in sense.findall('stagr')}
+                        if rr and reb not in rr:
+                            continue
+                        for word in possible:
+                            if (not kr or word in kr) and (word, rd) in wanted:
+                                confirmed.add((word, rd))
+                root.remove(entry)
+            if total < 100000:
+                raise ValueError('JMdict evidence unusually small')
+    return confirmed
+
+
+def canonical_spelling(word):
+    return unicodedata.normalize('NFKC', word).casefold()
+
+
+def add_candidates(db, candidates, decisions=None, evidence=None):
     result = {'added': 0, 'already_covered': 0, 'invalid': 0}
     if not candidates:
         return result
@@ -179,19 +241,23 @@ def add_candidates(db, candidates, decisions=None):
         key = nico_id(word, reading)
         existing = db.execute('SELECT word,nico,aliases FROM words WHERE initial=? AND reading=?',
                               (reading[0], reading))
-        if (any(word in (label, nico) or word in json.loads(aliases) for label, nico, aliases in existing)
+        if (any(canonical_spelling(word) in {canonical_spelling(value) for value in [label, nico, *json.loads(aliases)] if value is not None} for label, nico, aliases in existing)
                 or db.execute('SELECT 1 FROM words WHERE id=?', (key,)).fetchone()
                 or any(db.execute(f'SELECT 1 FROM {table} WHERE {column}=?', (key,)).fetchone()
                        for table, column in reserved_checks)):
             result['already_covered'] += 1
             if decisions is not None: decisions[original] = ('rejected', 'existing_or_reserved_word')
             continue
+        if decisions is not None and original not in (evidence or set()):
+            result['invalid'] += 1
+            decisions[original] = ('rejected', 'no_independent_noun_evidence')
+            continue
         db.execute('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',
                    (key, word, reading, reading[0], last, key, 0, word, None,
                     json.dumps([word], ensure_ascii=False)))
         initials.add(reading[0])
         result['added'] += 1
-        if decisions is not None: decisions[original] = ('approved', 'passed_dictionary_checks')
+        if decisions is not None: decisions[original] = ('approved', 'passed_dictionary_checks_and_jmdict_evidence')
     return result
 
 
@@ -213,6 +279,7 @@ def stage_approved(data):
         pending_rows = list_reviews(data, 'pending')
         candidates = [(r['word'], r['reading']) for r in pending_rows if r['change'] == 'added' and r['present']]
         approvals = approved_pairs(data)
+        evidence = confirm_pairs(candidates)
         with closing(readonly(source)) as old:
             if not pending_rows and not any(not old.execute('SELECT 1 FROM words WHERE id=?', (nico_id(*pair),)).fetchone() for pair in approvals):
                 return {'added': 0, 'reviewed': 0}
@@ -227,7 +294,7 @@ def stage_approved(data):
                 with db:
                     result = add_candidates(db, approvals)
                     decisions = {}
-                    evaluated = add_candidates(db, candidates, decisions)
+                    evaluated = add_candidates(db, sorted(candidates), decisions, evidence)
                     result['added'] += evaluated['added']
                     result['reviewed'] = len(pending_rows)
                     reconcile(db)

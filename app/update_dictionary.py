@@ -135,6 +135,9 @@ def collect_snapshot(data, *, baseline=None, local=None, scheduled=False):
     try:
         if (data / '.restore-in-progress').exists():
             raise RuntimeError('Interrupted restore')
+        with closing(sqlite3.connect((data/'dictionary.sqlite3').resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            if not table_exists(db,'main','audited_release'):
+                raise RuntimeError('Install the audited dictionary before collecting IME changes')
         day = datetime.datetime.now(JST).date().isoformat()
         last = last_collection(data)
         if scheduled and last == day:
@@ -154,6 +157,11 @@ def scheduler(dictionary):
     priority_retry=0
     while True:
         t=datetime.datetime.now(JST)
+        with closing(sqlite3.connect(dictionary.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            audited=table_exists(db,'main','audited_release')
+        if not audited:
+            time.sleep(60)
+            continue
         if not pending.exists() and time.monotonic()>=priority_retry:
             priority_retry=time.monotonic()+3600
             try:

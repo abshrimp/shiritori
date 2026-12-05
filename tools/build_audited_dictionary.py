@@ -236,7 +236,7 @@ def run():
     for name in ('base','resolved','audit','nico_headers','msime','output'):
         p.add_argument(name,type=Path)
     p.add_argument('--tag',required=True)
-    p.add_argument('--base-manifest',type=Path,default=ROOT/'deploy/dictionary-release.json')
+    p.add_argument('--base-manifest',type=Path,default=ROOT/'deploy/dictionary-release-legacy.json')
     a=p.parse_args()
     if not re.fullmatch(r'dictionary-[A-Za-z0-9-]+',a.tag):
         p.error('Invalid dictionary release tag')
@@ -265,8 +265,11 @@ def run():
         manifest={'tag':a.tag,'asset':asset,'url':f'https://github.com/abshrimp/shiritori/releases/download/{a.tag}/{asset}',
                   'compressed_size':archive.stat().st_size,'compressed_sha256':sha,'sqlite_size':database.stat().st_size,
                   'sqlite_sha256':file_hash(database),'entries':counters['words'],'jmdict_entries':counters['jmdict_entries']}
-        (output/'dictionary-release.json').write_text(json.dumps(manifest,indent=2)+'\n')
         write_baseline(output/BASELINE,incoming)
+        baseline = output/BASELINE
+        manifest['baseline'] = {'asset':BASELINE,'url':f'https://github.com/abshrimp/shiritori/releases/download/{a.tag}/{BASELINE}',
+                                'size':baseline.stat().st_size,'sha256':file_hash(baseline),'entries':len(incoming)}
+        (output/'dictionary-release.json').write_text(json.dumps(manifest,indent=2)+'\n')
         counters['ime_baseline']=len(incoming)
         (output/'build-summary.json').write_text(json.dumps(counters,indent=2)+'\n')
         output.rename(a.output)

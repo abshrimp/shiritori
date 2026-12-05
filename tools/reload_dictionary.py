@@ -7,7 +7,7 @@ from app.custom_dictionary import inherit
 from app.import_dictionary import ALT
 from app.nicoime_review import add_approved
 from app.release_activation import table_exists, generation, fsync_directory
-from tools.setup_dictionary import install, ROOT
+from tools.setup_dictionary import install, ensure_baseline, ROOT
 
 MAPS = (
     ('merged_words', 'original_id', 'canonical_id', 'id'),
@@ -74,6 +74,7 @@ def reload_release(data, archive=None, manifest=None):
             raise RuntimeError('Insufficient disk space for release reload')
         with tempfile.TemporaryDirectory(prefix='.reload-', dir=data) as td:
             release = install(pathlib.Path(td)/'release.sqlite3', manifest, archive)
+            ensure_baseline(data, manifest)
             with closing(sqlite3.connect(release)) as db:
                 db.execute('PRAGMA trusted_schema=OFF')
                 db.execute('ATTACH DATABASE ? AS lex',(dictionary.as_uri()+'?mode=ro',))

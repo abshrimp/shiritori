@@ -30,6 +30,9 @@ class NicoimeReview(unittest.TestCase):
         disk = patch.dict(os.environ, {'MIN_FREE_MIB': '0'})
         disk.start()
         self.addCleanup(disk.stop)
+        evidence = patch('app.nicoime_review.confirm_pairs', side_effect=lambda pairs: {p for p in pairs if p == ('新語','しんし')})
+        evidence.start()
+        self.addCleanup(evidence.stop)
 
     def collect(self, incoming, day='2026-12-05'):
         return collect(self.data, incoming, day, min_count=1)
@@ -63,6 +66,20 @@ class NicoimeReview(unittest.TestCase):
             self.assertEqual(set(db.execute('SELECT word FROM words')), {('獅子',), ('新語',)})
         with self.assertRaisesRegex(ValueError, 'require Nico IME review'):
             refresh(self.dictionary, self.pending, incoming, min_count=1)
+
+    def test_new_pairs_without_independent_evidence_are_rejected(self):
+        self.collect(self.baseline | {('架空語', 'しんし')})
+        self.assertEqual(stage_approved(self.data)['added'], 0)
+        self.assertEqual(list_reviews(self.data, 'rejected')[0]['reason'], 'no_independent_noun_evidence')
+        self.assertFalse(self.pending.exists())
+
+    def test_evidence_failure_does_not_decide_or_publish(self):
+        self.collect(self.baseline | {('新語', 'しんし')})
+        with patch('app.nicoime_review.confirm_pairs', side_effect=OSError('offline')):
+            with self.assertRaises(OSError):
+                stage_approved(self.data)
+        self.assertEqual(len(list_reviews(self.data, 'pending')), 1)
+        self.assertFalse(self.pending.exists())
 
     def test_review_database_backed_up_and_restored(self):
         self.collect(self.baseline)

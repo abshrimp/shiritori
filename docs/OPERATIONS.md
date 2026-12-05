@@ -4,7 +4,20 @@
 
 ## 1. GitHub公開と初回導入
 
-`abshrimp/shiritori` のコードと `shiritori-audited-v3.zip` を用意します。辞書キットには実行用DBの圧縮ファイル、固定マニフェスト、IME初回比較用ファイルが入っています。`.env`、`data/`、運用上の秘密情報はリポジトリに含めません。
+辞書資産の公開権限を確認後、辞書キットを展開し、次の固定タグに登録します。コードのリリースと辞書のタグは別です。
+
+```sh
+unzip shiritori-audited-v3.zip -d shiritori-audited-v3
+cd shiritori-audited-v3
+shasum -a 256 -c dictionary-2026-12-05-audited-v3.sqlite3.gz.sha256
+gh release create dictionary-2026-12-05-audited-v3 \
+  dictionary-2026-12-05-audited-v3.sqlite3.gz \
+  dictionary-2026-12-05-audited-v3.sqlite3.gz.sha256 \
+  nicoime-baseline.tsv.gz \
+  --repo abshrimp/shiritori --title 'Audited dictionary v3' --latest=false
+```
+
+固定ハッシュは `deploy/dictionary-release.json` に記録済みです。`.env`、`data/`、運用上の秘密情報はリポジトリに含めません。
 
 サーバー（既存ApacheやMinecraftは停止不要）:
 
@@ -12,12 +25,11 @@
 sudo install -d -m 755 -o "$(id -u)" -g "$(id -g)" /opt/shiritori
 git clone https://github.com/abshrimp/shiritori.git /opt/shiritori
 cd /opt/shiritori
-unzip /tmp/shiritori-audited-v3.zip -d /tmp/shiritori-audited-v3
-./tools/setup.sh --kit /tmp/shiritori-audited-v3
+./tools/setup.sh
 nano .env
 ```
 
-先に辞書キット `shiritori-audited-v3.zip` をサーバーの `/tmp/` に配置します。公開URL、Turnstileのキー、開始日時を指定します。例（開始日時は実際の未来日時へ変更）:
+固定Releaseから辞書と初回比較用IMEデータを取得します。オフライン時は `./tools/setup.sh --kit /path/to/kit` も使用できます。公開URL、Turnstileのキー、開始日時を指定します。例（開始日時は実際の未来日時へ変更）:
 
 ```dotenv
 PUBLIC_ORIGIN=https://shirito.li
@@ -281,20 +293,19 @@ python3 -m tools.build_audited_dictionary \
 
 ### 監査済み辞書キットの導入
 
-新規サーバーは第1節の `./tools/setup.sh --kit` を使用します。既設サーバーでは、マージ済みの新しいコードとコンテナに更新した後、同じキットを使って辞書を移行します。コマンドは `.env` の `APP_UID` に対応する運用ユーザーで実行します。
+新規サーバーは第1節の `./tools/setup.sh` を使用します。既設サーバーでは、マージ済みの新しいコードとコンテナに更新した後、固定Releaseから辞書を取得して移行します。コマンドは `.env` の `APP_UID` に対応する運用ユーザーで実行します。
 
 ```sh
 cd /opt/shiritori
 ./tools/update.sh
-unzip /tmp/shiritori-audited-v3.zip -d /tmp/shiritori-audited-v3
-./tools/setup.sh --kit /tmp/shiritori-audited-v3 --stage-existing
+./tools/setup.sh --stage-existing
 sudo docker compose logs --since 10m shiritori
 sudo docker compose exec -T shiritori python tools/admin.py find-word でんじは
 ```
 
 `--stage-existing` は稼働データを残し、新しい辞書を次のラウンド境界で適用します。`find-word` に `電磁波` と `でんじは（ポケモン）` が表示されれば切替済みです。キットのマニフェストでファイルを検証し、初回比較の基準を `data/` に配置します。収集済みの審査DBがある場合は、その比較履歴を引き継ぎます。`.env` の `NICO_AUTO_UPDATE` は定期収集を使う場合に `1` にします。
 
-GitHub Releaseから配布する場合は、アーカイブとチェックサムを新しいタグへ登録できます。アプリ既定の取得先を切り替える場合は、公開済みアーカイブを検証して `deploy/dictionary-release.json` を更新し、初回比較用ファイルもサーバーに配置します。上記のキット経由の手順は公開前でも使えます。
+既定の取得先は `deploy/dictionary-release.json` に固定済みです。オフライン移行は `./tools/setup.sh --kit /path/to/kit --stage-existing` を使用します。旧辞書が稼働している間は日次IMEワーカーは待機し、監査済み辞書の適用後に開始します。
 
 事前に通常のペアバックアップを取ることを推奨します。Release世代をまたぐ辞書単体のロールバックは不可です。必要なら移行前の辞書・状態DBのペアを停止状態で復元してください（移行後のゲーム進行は失われます）。辞書や状態DBを手動上書きしないでください。
 
@@ -370,7 +381,7 @@ sudo docker compose exec -T dictionary-updater python tools/admin.py refresh-dic
 sudo docker compose exec -T dictionary-updater python tools/admin.py nicoime-review
 ```
 
-日次ワーカーが表記・読みの妥当性、単独漢字、次の文字に続けられるか、既存語・別表記・統合済みIDとの重複を自動判定します。通過語は次のラウンド境界で有効になります。判定結果と理由は `nicoime-review --decision approved` または `--decision rejected` で確認できます。審査DB `data/nicoime-review.sqlite3` は辞書を差し替えても維持され、通常のバックアップに含まれます。審査DBを含むバックアップから復元すると、審査もバックアップ時点に戻ります。取得失敗時は5分ごとに再試行します。`NICO_AUTO_UPDATE=0` で定期収集を停止できます。
+日次ワーカーが表記・読みの妥当性、単独漢字、次の文字に続けられるか、既存語・正規化した別表記・統合済みIDとの重複を自動判定します。さらに、新規ペアがJMdictの名詞または固有名詞の語義と表記・読みの制約まで一致する場合のみ採用します。裏付けのないIME独自の新語は安全側に倒して却下します。照合元の取得・解析に失敗した場合は判定せず自動再試行します。通過語は次のラウンド境界で有効になります。判定結果と理由は `nicoime-review --decision approved` または `--decision rejected` で確認できます。審査DB `data/nicoime-review.sqlite3` は辞書を差し替えても維持され、通常のバックアップに含まれます。審査DBを含むバックアップから復元すると、審査もバックアップ時点に戻ります。取得失敗時は5分ごとに再試行します。`NICO_AUTO_UPDATE=0` で定期収集を停止できます。
 
 ### 設定の初期値
 
