@@ -123,7 +123,7 @@
 .round-history-trigger{color:inherit;transition:background .15s ease}.round-history-trigger:hover{background:rgba(255,255,255,.28)}
 .history-dialog{width:min(600px,calc(100% - 32px));max-height:calc(100svh - 40px);padding:0;border:0;border-radius:30px;background:var(--white);color:var(--ink);box-shadow:0 22px 80px #0004;overflow:hidden}
 .history-dialog[open]{display:flex;flex-direction:column;animation:modal-enter .34s cubic-bezier(.2,.7,.3,1) both}.history-dialog::backdrop{background:#11162b88;backdrop-filter:blur(4px);animation:modal-backdrop-in .34s ease both}
-.history-dialog[open].is-closing{animation:modal-exit .28s cubic-bezier(.4,0,.8,.3) both;pointer-events:none}.history-dialog.is-closing::backdrop{animation:modal-backdrop-out .28s ease both}
+.history-dialog[open].is-closing{animation:modal-exit .16s cubic-bezier(.4,0,.8,.3) both;pointer-events:none}.history-dialog.is-closing::backdrop{animation:modal-backdrop-out .16s ease both}
 @keyframes modal-enter{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes modal-exit{from{opacity:1;transform:translateY(0) scale(1)}to{opacity:0;transform:translateY(8px) scale(.985)}}
 @keyframes modal-backdrop-in{from{opacity:0}to{opacity:1}}@keyframes modal-backdrop-out{from{opacity:1}to{opacity:0}}
@@ -211,6 +211,17 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 .launch-wait{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:white;padding:32px 20px 56px;min-height:360px;gap:14px}.launch-wait img{width:92px;height:92px;object-fit:contain;margin-bottom:5px}.launch-wait h2{font-size:clamp(24px,5vw,36px);font-weight:900;margin:0;letter-spacing:.05em}.launch-wait p{margin:0;font-weight:500}.launch-date{font-size:clamp(13px,3vw,17px);opacity:.86;font-variant-numeric:tabular-nums}.launch-count{font-size:clamp(32px,8vw,68px);font-weight:900;line-height:1.2;letter-spacing:.02em;color:var(--yellow);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.launch-note{font-size:13px;opacity:.8}.launch-wait .launch-count:empty{display:none}
 
 .search:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+/* Larger mobile header controls; wrap as a group rather than squeezing the buttons. */
+@media(max-width:700px){
+ .header{row-gap:10px}
+ .meta{gap:7px;max-width:100%;flex-wrap:wrap}
+ .meta .theme-toggle,.meta .share-link{width:40px;height:40px}
+ .meta .theme-toggle svg,.meta .share-link svg{width:20px;height:20px}
+ .meta .pill{min-height:40px;font-size:13px;padding:8px 10px;gap:5px;box-sizing:border-box;justify-content:center}
+ .meta .pill svg{font-size:16px}
+ .meta .hash{font-size:19px}
+ .meta #opening .opening-unit{font-size:11px}
+}
 button:focus-visible,a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 </style>
 <!-- GA4_HEAD -->
@@ -271,7 +282,7 @@ function closeModal(dialog){
  let timer;
  const finish=()=>{clearTimeout(timer);dialog.removeEventListener('animationend',onEnd);dialog.classList.remove('is-closing');if(dialog.open)dialog.close();};
  const onEnd=e=>{if(e.target===dialog&&e.animationName==='modal-exit')finish();};
- dialog.addEventListener('animationend',onEnd);timer=setTimeout(finish,320);
+ dialog.addEventListener('animationend',onEnd);timer=setTimeout(finish,200);
 }
 for(const dialog of document.querySelectorAll('.history-dialog')){
  dialog.addEventListener('cancel',e=>{e.preventDefault();closeModal(dialog);});
