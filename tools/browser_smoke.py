@@ -9,7 +9,7 @@ from test_game import SCHEMA,row
 def run(engine,executable=None):
     with tempfile.TemporaryDirectory() as temp:
         p=pathlib.Path(temp);lex=p/'lex.db';state=p/'state.sqlite3'
-        with closing(sqlite3.connect(lex)) as db,db:db.executescript(SCHEMA);db.execute('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',row('j:1','しし','しし'))
+        with closing(sqlite3.connect(lex)) as db,db:db.executescript(SCHEMA);db.execute('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',row('j:1','りす','りす'))
         with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
         base=f'http://127.0.0.1:{port}'
         start=((int(time.time())+12-5+29)//30)*30+5
@@ -188,7 +188,9 @@ def run(engine,executable=None):
                         page.wait_for_timeout(25)
                     assert len(held)==1,(pattern,len(held))
                     return lambda:(held[0].continue_(),page.unroute(pattern,handler))
-                page.locator('#query').fill('しし')
+                expect(page.locator('#letter')).to_have_text('り')
+                expect(page.locator('#past .word.last span')).to_have_text('しりとり')
+                page.locator('#query').fill('りす')
                 page.locator('#people').click()
                 expect(page.locator('#stats-dialog')).to_be_visible()
                 expect(page.locator('#stat-votes')).to_have_text('0')
@@ -226,6 +228,7 @@ def run(engine,executable=None):
                 second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled();expect(second.locator('#announcement-dialog')).to_be_hidden()
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
+                assert page.evaluate("getComputedStyle(document.querySelector('.rank')).borderRadius === getComputedStyle(document.querySelector('.personal-result')).borderRadius")
                 page.locator('#opening').click()
                 expect(page.locator('#stats-dialog')).to_be_visible()
                 for key in ('votes','wins','solo','solo-wins','streak'):

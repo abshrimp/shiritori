@@ -528,7 +528,7 @@ def main(Game):
     from app.instance_lock import acquire
     state=Path(os.getenv('STATE_DB','data/state.sqlite3'));state.parent.mkdir(parents=True,exist_ok=True)
     lock=acquire(state.with_name(state.name+'.lock'))
-    g=Game(os.getenv('DICTIONARY_DB','data/dictionary.sqlite3'),state,skip_unattended=not sec.dev,start_at=parse_start_at(os.getenv('GAME_START_AT','')))
+    g=Game(os.getenv('DICTIONARY_DB','data/dictionary.sqlite3'),state,skip_unattended=not sec.dev,start_at=parse_start_at(os.getenv('GAME_START_AT','')),seed_shiritori=True)
     state.chmod(0o600)
     if os.getenv('NICO_AUTO_UPDATE','1')=='1':
         updater=subprocess.Popen([sys.executable,'-m','app.update_dictionary',str(g.dictionary),'--schedule'],start_new_session=True)
