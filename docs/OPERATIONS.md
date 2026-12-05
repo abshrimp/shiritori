@@ -243,18 +243,19 @@ sudo docker compose up -d
 
 辞書手動更新（ニコニコ大百科のみ）は `sudo docker compose exec -T shiritori python tools/admin.py refresh-dictionary`。既に更新がステージされている場合は実行しないでください。ロールバックは前版を次のラウンド境界に適用するためのステージングです。
 
-### 固定GitHub Releaseから辞書を再取得
+### 固定GitHub Releaseから辞書を再取得（無停止）
 
-更新済みソースをビルドし、全サービスを停止してから実行します。既存の辞書・状態DBをペアでバックアップし、固定マニフェストのサイズ・SHA-256・SQLite整合性を検証後、辞書と使用回数・投票先・除外設定を一括移行します。履歴・集計は書き換えません。日次追加分はRelease版に戻り、日次更新の印を消して次の更新で再取得します。保留中の辞書更新がある場合は先に反映させてください。
+この機能を含むバージョンを稼働させた状態で、ネットワーク接続可能な辞書更新コンテナから実行します。
 
 ```sh
-sudo docker compose build
-sudo docker compose stop
-sudo docker compose run --rm --no-deps --entrypoint python dictionary-updater tools/admin.py reload-dictionary
-sudo docker compose up -d
+sudo docker compose exec -T dictionary-updater python tools/admin.py reload-dictionary
 ```
 
-オフライン資産を使用する場合は `--archive /app/data/ファイル名.gz` を追加します。失敗した場合はエラーを確認し、DBを手動上書きしないでください。移行前への復元は辞書単体ではなく、表示された `before-release-reload-*` の辞書・状態DBを両方復元する必要があります（移行後のゲーム進行は失われます）。
+固定マニフェストのサイズ・SHA-256・SQLite整合性を検証し、移行情報を準備して `dictionary.sqlite3.pending` に配置します。コマンドの成功はステージング完了を示し、稼働辞書の切替完了ではありません。ゲームは投票受付を終了し個別票を削除した後のラウンド境界で差し替え、使用回数・除外設定を移行します。履歴・集計は書き換えません。辞書と状態DBの世代番号が一致するまで検索を拒否し、プロセス異常終了時は起動時に未完了の移行を再開します。バックアップ処理中は次の境界へ延期されます。
+
+保留中の辞書がある場合は先に反映させてください。停止中・開始待ちの場合は次回受付の境界まで保留されます。日次追加分はRelease版に戻り、日次更新の印を消して次の更新で再取得します。一般度は従来どおりJMdictから後で取得します。オフライン資産を利用する場合は `--archive /app/data/ファイル名.gz` を追加できます。適用を確認するにはログの `Dictionary update activated at round boundary` と `find-word` を参照してください。
+
+事前に通常のペアバックアップを取ることを推奨します。Release世代をまたぐ辞書単体のロールバックは不可です。必要なら移行前の辞書・状態DBのペアを停止状態で復元してください（移行後のゲーム進行は失われます）。辞書や状態DBを手動上書きしないでください。
 
 ```sh
 sudo docker compose exec -T shiritori python tools/admin.py block-word '対象の単語'
