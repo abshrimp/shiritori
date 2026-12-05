@@ -335,8 +335,7 @@ def run(engine,executable=None):
                 assert scroll.evaluate('(el)=>el.scrollTop')==0
                 archive.close()
                 # History times always use Tokyo time; only Japanese-zone clients omit JST.
-                from datetime import datetime
-                fixed_at=int(datetime.fromisoformat('2026-12-05T15:33:30+09:00').timestamp()*1000)
+                fixed_at=int(datetime.datetime.fromisoformat('2026-12-05T15:33:30+09:00').timestamp()*1000)
                 for zone,suffix in [('Asia/Tokyo',''),('UTC',' JST'),('Asia/Seoul',' JST')]:
                     tz_context=browser.new_context(timezone_id=zone,viewport={'width':390,'height':844},reduced_motion='reduce')
                     try:
