@@ -1,5 +1,5 @@
 """Origin-side abuse controls. No raw IPs are persisted by the application."""
-import hashlib, hmac, ipaddress, json, os, threading, time, urllib.request
+import hashlib, hmac, ipaddress, json, math, os, threading, time, urllib.request
 from collections import OrderedDict
 from urllib.parse import urlsplit
 
@@ -79,3 +79,21 @@ class Security:
         except (OSError,ValueError,TypeError,AttributeError):return False
 
 def digest(secret,kind,value):return hmac.new(secret, (kind+'\0'+value).encode(),hashlib.sha256).hexdigest()
+
+
+def canonical_device_signal(raw):
+    """Low-entropy device hints, matching vote's seven-field design."""
+    if not isinstance(raw,dict):raise ValueError('invalid device signal')
+    language,timezone,platform=(raw.get(k) for k in ('language','timezone','platform'))
+    for value,minimum,maximum in ((language,2,50),(timezone,1,80),(platform,0,80)):
+        if not isinstance(value,str) or not minimum<=len(value)<=maximum:raise ValueError('invalid device signal')
+    width,height,touch=(raw.get(k) for k in ('screenWidth','screenHeight','touchPoints'))
+    if any(type(v) is not int or not lo<=v<=hi for v,lo,hi in ((width,100,20000),(height,100,20000),(touch,0,32))):raise ValueError('invalid device signal')
+    ratio=raw.get('pixelRatio')
+    if type(ratio) not in (int,float) or not .5<=ratio<=10:raise ValueError('invalid device signal')
+    short,long=sorted((width,height))
+    return json.dumps([language,timezone,platform,short,long,math.floor(ratio*10+.5),touch],ensure_ascii=True,separators=(',',':'))
+
+def device_group(network,signal):
+    # Network and device must both match. Raw signals are never persisted.
+    return network+'\\0'+signal if signal else network
