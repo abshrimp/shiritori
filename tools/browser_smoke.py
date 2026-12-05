@@ -338,12 +338,14 @@ def run(engine,executable=None):
                     window.archiveAnchor=[...sc.querySelectorAll('li')].find(el=>el.getBoundingClientRect().top>=bounds.top);
                     window.archiveAnchorOffset=window.archiveAnchor.getBoundingClientRect().top-bounds.top;
                 }""")
-                def new_history(round_number):
+                def new_history(round_number,votes):
                     latest[0]=round_number
                     t=int(time.time()*1000)+round_number
-                    data={**initial,'round':round_number,'attempt':round_number,'phase':'results','serverTime':t,'deadline':t+5000,'result':{'ranks':[{'w':{'word':'しし','reading':'しし','id':'j:1'},'n':1}],'next':'し','started':t,'participants':1,'total':1,'auto':False}}
+                    ranks=[{'w':{'word':word,'reading':word,'id':f'j:{i}'},'n':n} for i,(word,n) in enumerate(zip(('しし','しま','しろ'),votes),1)]
+                    data={**initial,'round':round_number,'attempt':round_number,'phase':'results','serverTime':t,'deadline':t+5000,'result':{'ranks':ranks,'next':'し','started':t,'participants':4,'total':sum(votes),'auto':not sum(votes)}}
                     archive.evaluate("(data)=>window.testHistoryStream.dispatchEvent(new MessageEvent('state',{data:JSON.stringify(data)}))",data)
-                new_history(201)
+                new_history(201,[1,1])
+                expect(archive.locator('#result-sub')).to_have_text('4人中 2人が投票・同票によりランダム')
                 expect(archive.locator('#archive-list li')).to_have_count(201)
                 expect(archive.locator('#archive-list li').first).to_have_attribute('data-round','201')
                 assert archive.evaluate("""() => {
@@ -351,10 +353,15 @@ def run(engine,executable=None):
                     return window.archiveAnchor.isConnected && Math.abs(window.archiveAnchor.getBoundingClientRect().top-sc.getBoundingClientRect().top-window.archiveAnchorOffset)<2;
                 }""")
                 scroll.evaluate('(el)=>el.scrollTop=0')
-                new_history(202)
+                new_history(202,[2,1,1])
+                expect(archive.locator('#result-sub')).to_have_text('4人中 4人が投票')
                 expect(archive.locator('#archive-list li')).to_have_count(202)
                 expect(archive.locator('#archive-list li').first).to_have_attribute('data-round','202')
                 assert scroll.evaluate('(el)=>el.scrollTop')==0
+                new_history(203,[0])
+                expect(archive.locator('#result-sub')).to_have_text('4人中 0人が投票')
+                new_history(204,[1])
+                expect(archive.locator('#result-sub')).to_have_text('4人中 1人が投票')
                 archive.close()
                 # History times always use Tokyo time; only Japanese-zone clients omit JST.
                 fixed_at=int(datetime.datetime.fromisoformat('2026-12-05T15:33:30+09:00').timestamp()*1000)
