@@ -41,9 +41,9 @@ button,button *,a[href],a[href] *{cursor:pointer}
 .search input{height:100%;line-height:normal;padding:0;display:block;align-self:center;appearance:none;-webkit-appearance:none}.search input:placeholder-shown{font-size:20px}
 
 /* The rankings occupy their final positions from the start, but reveal from third to first. */
-.rank,.rank:nth-child(2),.rank:nth-child(3){animation:none;opacity:0;transform:translateY(15px) scale(.98);visibility:hidden;transition:opacity .4s ease,transform .4s cubic-bezier(.2,.75,.25,1),visibility 0s;--reveal-fill:0}
+.rank,.rank:nth-child(2),.rank:nth-child(3){animation:none;opacity:0;transform:translateY(15px) scale(.98);visibility:hidden;transition:opacity .4s ease,transform .4s cubic-bezier(.2,.75,.25,1),visibility 0s,background-color .26s ease,color .26s ease;--reveal-fill:0}
 .rank.revealed{opacity:1;transform:translateY(0) scale(1);visibility:visible}
-.rank::before{animation:none;transform:scaleX(var(--reveal-fill));transition:opacity .35s ease}
+.rank::before{animation:none;transform:scaleX(var(--reveal-fill));transition:opacity .35s ease,background-color .26s ease}
 .rank.winner{background:#4b60ce;color:white;transition:opacity .4s ease,transform .4s cubic-bezier(.2,.75,.25,1),background .35s ease,color .35s ease,box-shadow .35s ease}
 .rank.winner::before{display:block;opacity:1}.winner-confirmed .rank.winner::before{opacity:0}.rank.winner .rank-no{color:var(--blue)}.rank.winner .rank-word small{color:#e0e5ff}
 .winner-confirmed .rank.winner{background:var(--yellow);color:var(--ink);box-shadow:0 0 0 4px #ffd43b44;animation:confirm-winner .5s ease both}
@@ -57,9 +57,13 @@ button,button *,a[href],a[href] *{cursor:pointer}
 @media(prefers-reduced-motion:reduce){.rank,.results .side{transition:none!important;transform:none!important}.winner-confirmed .rank.winner{animation:none!important}}
 
 /* Theme: preserve the white playing cards and yellow highlights. */
-.theme-toggle{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.16);color:white;padding:0;transition:background .15s ease}.theme-toggle:hover{background:rgba(255,255,255,.27)}.theme-toggle svg{width:18px;height:18px}.theme-toggle .sun-icon{display:none}
+.theme-toggle{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.16);color:white;padding:0;transition:background .15s ease}.theme-toggle:hover{background:rgba(255,255,255,.27)}.theme-toggle svg{grid-area:1/1;width:18px;height:18px;transition:opacity .20s ease,transform .24s cubic-bezier(.2,.7,.3,1)}.theme-toggle .moon-icon{opacity:1;transform:rotate(0) scale(1)}.theme-toggle .sun-icon{opacity:0;transform:rotate(-35deg) scale(.75)}
 :root[data-theme="dark"]{--blue:#101010;--ink:#181818;--muted:#777;--pale:#f1f1f1;--line:#e4e4e4}
-[data-theme="dark"] .theme-toggle .sun-icon{display:block}[data-theme="dark"] .theme-toggle .moon-icon{display:none}
+[data-theme="dark"] .theme-toggle .sun-icon{opacity:1;transform:rotate(0) scale(1)}[data-theme="dark"] .theme-toggle .moon-icon{opacity:0;transform:rotate(35deg) scale(.75)}
+body{transition:background-color .26s ease}
+.logo,.letter,.word,.word small,.next-placeholder,.field-label,.search,.prefix,.search input,.search input::placeholder,.option small,.result-sub,.rank-word small,.mini,.history-card,.history-label,.notice,.personal-label,.personal-note,.personal-result,.empty-tally,.history-dialog{transition:background-color .26s ease,color .26s ease,border-color .26s ease,outline-color .26s ease,box-shadow .26s ease}
+.next-placeholder::before,.mini::before,.mini::after,.word::after{transition:background-color .26s ease}
+@media(prefers-reduced-motion:reduce){.theme-toggle svg,body,.next-placeholder::before,.mini::before,.mini::after,.word::after{transition:none!important}}
 [data-theme="dark"] button:focus-visible,[data-theme="dark"] input:focus-visible{outline-color:#888}
 [data-theme="dark"] .word.faded{background:#c8c8c8;color:#333}
 [data-theme="dark"] .letter{box-shadow:0 3px 0 #0002}
@@ -244,7 +248,7 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 .search-btn{position:relative}
 @media(min-width:701px){.submit{position:relative}}
 .option,.radio{transition:background-color .14s ease,border-color .14s ease,color .14s ease}
-.search-btn{transition:opacity .24s ease}
+.search-btn{transition:opacity .24s ease,background-color .26s ease,color .26s ease}
 .submit{transition:opacity .18s ease}
 .search-btn svg{transition:opacity .22s ease,transform .28s cubic-bezier(.2,.7,.3,1)}
 .submit svg,.submit #submit-label{transition:opacity .16s ease,transform .20s cubic-bezier(.2,.7,.3,1)}
