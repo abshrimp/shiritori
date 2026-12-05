@@ -167,6 +167,8 @@ button,button *,a[href],a[href] *{cursor:pointer}
 /* One status capsule: animate its width and crossfade the two contents. */
 .status-switch{position:relative;flex:none;display:flex;align-items:center;overflow:hidden;border-radius:30px;background:rgba(255,255,255,.16)}
 .status-switch>.pill{background:transparent;flex:none;width:max-content;min-width:max-content}
+/* Match the desktop round capsule: 20px hash + 14px vertical padding. */
+@media(min-width:701px){.meta .pill{height:34px}}
 .status-switch>.status-outgoing{position:absolute;left:0;top:50%;transform:translateY(-50%);pointer-events:none}
 /* Fade the opening screen in when it becomes visible, matching the return transition. */
 .results:not([hidden]){animation:round-enter .24s cubic-bezier(.2,.7,.3,1) both}
