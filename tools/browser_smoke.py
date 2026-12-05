@@ -255,7 +255,7 @@ def run(engine,executable=None):
                 auth.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
                 auth.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');return 1},remove(){}};"))
                 auth.goto(base+'/',wait_until='domcontentloaded')
-                expect(auth.locator('#loading-status')).to_contain_text('Cloudflare 認証中',timeout=10000)
+                expect(auth.locator('#loading-status')).to_contain_text('接続中',timeout=10000)
                 expect(auth.locator('#initial-loading')).to_be_visible()
                 auth.wait_for_function("typeof window.finishMockAdmission==='function'")
                 auth.evaluate("window.finishMockAdmission()")
