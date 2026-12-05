@@ -228,12 +228,11 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 .busy-inline::before,.notice.is-busy::before,.archive-loading::before,.submit.is-busy::before,.search-btn.is-busy::after{content:"";display:block;flex:none;width:1em;height:1em;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:feedback-spin .75s linear infinite,feedback-opacity .14s ease both}
 .initial-loading,.launch-wait:not([hidden]),.busy-inline,.archive-loading,.admission-loading:not([hidden]),.feedback-in{animation:feedback-in .16s ease both}
 .candidate-loading{min-height:59px;grid-column:1/-1;color:var(--muted);font-size:13px;font-weight:700}
-.search-btn{position:relative}.search-btn.is-busy svg,.submit.is-busy svg{display:none}
+.search-btn{position:relative}.search-btn.is-busy svg,.submit.is-busy svg,.submit.is-busy #submit-label{display:none}
 .search-btn.is-busy::after{width:20px;height:20px}
-.submit.is-busy::before{width:19px;height:19px}
+.submit.is-busy::before{width:24px;height:24px}
 .submit.is-busy{opacity:.85}
 .search-btn:not(.is-busy) svg,.submit:not(.is-busy) svg,#submit-label,#archive-count:not(.archive-loading){animation:feedback-opacity .16s ease both}
-.submit.is-busy #submit-label{animation-name:feedback-in}
 .notice.feedback-in{animation:feedback-in .16s ease both}
 .archive-loading{display:inline-flex;align-items:center;gap:7px}
 .archive-loading::before{width:13px;height:13px}
@@ -241,7 +240,7 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 .admission-loading{color:white;font-size:13px;font-weight:700;padding:12px 16px;text-align:center}
 .turnstile-box iframe{animation:feedback-opacity .16s ease both}
 @media(prefers-reduced-motion:reduce){
- .initial-loading,.launch-wait:not([hidden]),.busy-inline,.archive-loading,.admission-loading:not([hidden]),.feedback-in,.turnstile-box iframe,.search-btn:not(.is-busy) svg,.submit:not(.is-busy) svg,#submit-label,.submit.is-busy #submit-label,#archive-count:not(.archive-loading),.notice.feedback-in{animation:none}
+ .initial-loading,.launch-wait:not([hidden]),.busy-inline,.archive-loading,.admission-loading:not([hidden]),.feedback-in,.turnstile-box iframe,.search-btn:not(.is-busy) svg,.submit:not(.is-busy) svg,#submit-label,#archive-count:not(.archive-loading),.notice.feedback-in{animation:none}
  .busy-inline::before,.notice.is-busy::before,.archive-loading::before,.submit.is-busy::before,.search-btn.is-busy::after{animation:none}
 }
 /* Suppress mobile rubber-band scrolling, pull-to-refresh and scroll chaining. Keep native scrolling. */
