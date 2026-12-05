@@ -63,6 +63,8 @@ def check(data,previous,public,sample=None):
     if not deploying:
         if now-g.get('time',0)>60:issues.append('game heartbeat missing/stale')
         if g and not g.get('disk_ok'):issues.append('disk capacity low')
+        capacity=g.get('max_streams',0)
+        if now-g.get('time',0)<=60 and capacity>0 and 100*g.get('streams',0)>=capacity*integer('MONITOR_SSE_THRESHOLD',85,1,100):issues.append('SSE capacity high')
         if public:
             u=urlsplit(public);target=urlunsplit((u.scheme,u.netloc,'/healthz','',''))
             if not probe(target):issues.append('public game health unavailable')
@@ -93,7 +95,7 @@ def check(data,previous,public,sample=None):
     return sorted(issues),g
 
 
-LABELS={'game heartbeat missing/stale':'ゲームの応答停止','disk capacity low':'ゲームのディスク残量不足','public game health unavailable':'公開サイトのヘルスチェック失敗','scheduler_errors increased':'進行処理エラー','verification_service_error increased':'認証サービスエラー増加','rate_or_capacity_rejected increased':'アクセス制限の急増','http_5xx increased':'アプリの5xxエラー増加','SSE connections fell by more than 50%':'SSE接続の急減','host CPU high':'CPU使用率上昇','host memory high':'メモリ使用率上昇','host disk high':'ディスク使用率上昇','host disk growth high':'ディスク使用量の急増','host OOM kill detected':'ホストでOOM Killを検知'}
+LABELS={'SSE capacity high':'SSE接続枠の逼迫','game heartbeat missing/stale':'ゲームの応答停止','disk capacity low':'ゲームのディスク残量不足','public game health unavailable':'公開サイトのヘルスチェック失敗','scheduler_errors increased':'進行処理エラー','verification_service_error increased':'認証サービスエラー増加','rate_or_capacity_rejected increased':'アクセス制限の急増','http_5xx increased':'アプリの5xxエラー増加','SSE connections fell by more than 50%':'SSE接続の急減','host CPU high':'CPU使用率上昇','host memory high':'メモリ使用率上昇','host disk high':'ディスク使用率上昇','host disk growth high':'ディスク使用量の急増','host OOM kill detected':'ホストでOOM Killを検知'}
 for key,label in [('backup','ローカルバックアップ'),('dictionary','辞書更新'),('offsite','外部バックアップ')]:
     for suffix,meaning in [('failed','失敗'),('stale','遅延'),('never completed','未実施')]:LABELS[key+' '+suffix]=label+'：'+meaning
 
