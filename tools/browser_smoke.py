@@ -258,10 +258,37 @@ def run(engine,executable=None):
                 auth.goto(base+'/',wait_until='domcontentloaded')
                 expect(auth.locator('#loading-status')).to_contain_text('接続中',timeout=10000)
                 expect(auth.locator('#initial-loading')).to_be_visible()
+                expect(auth.locator('#admission-loading')).to_be_hidden()
+                expect(auth.locator('#notice')).to_be_hidden()
                 auth.wait_for_function("typeof window.finishMockAdmission==='function'")
                 auth.evaluate("window.finishMockAdmission()")
                 expect(auth.locator('#initial-loading')).to_be_hidden(timeout=10000)
                 auth.close()
+                # Re-authentication while the game is visible must use only the inline status.
+                reconnect=context.new_page()
+                reconnect.add_init_script("""window.EventSource=class extends EventTarget {
+                    constructor(){super();window.testReconnectStream=this;}
+                    close(){}
+                };""")
+                admission_needed=[False]
+                def reconnect_state(route):
+                    route.fulfill(json={'admissionRequired':True,'turnstileSiteKey':'test'} if admission_needed[0] else {**initial,'serverTime':int(time.time()*1000),'deadline':int(time.time()*1000)+120000})
+                reconnect.route('**/api/state',reconnect_state)
+                reconnect.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
+                reconnect.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');return 1},remove(){}};"))
+                reconnect.goto(base+'/')
+                reconnect.wait_for_function('!!window.testReconnectStream')
+                expect(reconnect.locator('#play')).to_be_visible()
+                admission_needed[0]=True
+                reconnect.evaluate('window.testReconnectStream.onerror()')
+                reconnect.wait_for_function("typeof window.finishMockAdmission==='function'")
+                expect(reconnect.locator('#notice')).to_have_text('接続中…')
+                expect(reconnect.locator('#admission-loading')).to_be_hidden()
+                expect(reconnect.locator('#initial-loading')).to_be_hidden()
+                admission_needed[0]=False
+                reconnect.evaluate("window.finishMockAdmission()")
+                expect(reconnect.locator('#notice')).not_to_have_text('接続中…',timeout=10000)
+                reconnect.close()
                 print(engine.name,'browser flow passed',flush=True)
             finally:
                 try:
