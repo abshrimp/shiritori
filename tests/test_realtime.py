@@ -5,19 +5,51 @@ from aiohttp import ClientSession, CookieJar
 from aiohttp.test_utils import TestServer
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from app.server import Game
-from app.realtime import App
+from app.realtime import App, StatePacket
 from app.security import Security
 from test_game import SCHEMA,row
 
-async def event(response,kind='state'):
+async def event(response,kind='state',with_kind=False):
     async def read():
         while True:
             first=await response.content.readline()
             if not first:raise EOFError('stream closed')
             if first.startswith(b'event: '):
                 data=await response.content.readline();await response.content.readline()
-                if first.strip()==b'event: '+kind.encode():return json.loads(data[6:])
+                name=first[7:].strip().decode()
+                if kind is None or name==kind:
+                    value=json.loads(data[6:]);return (name,value) if with_kind else value
     return await asyncio.wait_for(read(),5)
+
+def merge_state(base,kind,message):
+    if kind=='state':return message
+    assert kind=='delta' and base is not None
+    state=dict(base,**message['s'])
+    for key in message.get('d',[]):state.pop(key)
+    if 'h' in message:
+        drop,append=message['h'];state['history']=base['history'][drop:]+append
+    return state
+
+class StatePackets(unittest.TestCase):
+    def test_delta_sliding_history_and_skipped_snapshots(self):
+        rows=[{'round':i,'word':'しりとり'+str(i),'reading':'しりとり','id':str(i)} for i in range(12)]
+        a=StatePacket({'history':rows[:8],'phase':'vote','round':8,'voted':None,'obsolete':1})
+        b=StatePacket({'history':rows[1:9],'phase':'results','round':9,'voted':'private'})
+        c=StatePacket({'history':rows[2:10],'phase':'vote','round':10,'voted':None})
+        for previous in (a,b):
+            payload=c.encode(previous);kind,raw=payload.splitlines()[:2]
+            self.assertEqual(kind,b'event: delta');self.assertLess(len(payload),len(c.full))
+            self.assertEqual(merge_state(previous.data,'delta',json.loads(raw[6:])),c.data)
+            self.assertIs(c.encode(previous),payload)
+        self.assertEqual(c.encode(None),c.full)
+        self.assertNotIn(b'private',c.encode(b))
+    def test_delta_replaces_unrelated_history_and_bounds_cache(self):
+        base=StatePacket({'history':[{'round':1,'word':'old'}],'padding':'x'*1000})
+        nxt=StatePacket({'history':[{'round':20,'word':'new'}],'padding':'x'*1000})
+        data=json.loads(nxt.encode(base).splitlines()[1][6:])
+        self.assertEqual(merge_state(base.data,'delta',data),nxt.data)
+        for _ in range(40):nxt.encode(StatePacket(base.data))
+        self.assertLessEqual(len(nxt.deltas),32)
 
 class Realtime(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -36,8 +68,8 @@ class Realtime(unittest.IsolatedAsyncioTestCase):
         await self.server.close()
     def session(self,ip):
         s=ClientSession(cookie_jar=CookieJar(unsafe=True),headers={'CF-Connecting-IP':ip});self.sessions.append(s);return s
-    async def stream(self,s):
-        r=await s.get(self.server.make_url('/api/events'));self.responses.append(r);self.assertEqual(r.status,200);return r,await event(r)
+    async def stream(self,s,compact=False):
+        r=await s.get(self.server.make_url('/api/events?v=2' if compact else '/api/events'));self.responses.append(r);self.assertEqual(r.status,200);return r,await event(r)
     async def vote(self,s,id='j:1'):
         async with s.post(self.server.make_url('/api/vote'),headers={'X-Shiritori':'1'},json={'attempt':1,'id':id}) as r:return r.status,await r.json()
     async def test_stream_network_cap_and_cleanup(self):
@@ -88,6 +120,30 @@ class Realtime(unittest.IsolatedAsyncioTestCase):
             n=await event(ra)
             if n['phase']=='vote':break
         self.assertEqual(n['round'],2);self.assertIsNone(n['voted']);self.assertFalse(n['ipBlocked'])
+    async def test_compact_stream_private_vote_transition_and_reconnect(self):
+        a,b,c=[self.session(ip) for ip in ('192.0.2.1','192.0.2.2','192.0.2.1')]
+        ra,sa=await self.stream(a,True);rb,sb=await self.stream(b);rc,sc=await self.stream(c,True)
+        self.assertEqual((await self.vote(a))[0],200)
+        ka,da=await event(ra,None,True)
+        while ka=='tick':ka,da=await event(ra,None,True)
+        kc,dc=await event(rc,None,True)
+        while kc=='tick':kc,dc=await event(rc,None,True)
+        self.assertEqual(ka,'delta');sa=merge_state(sa,ka,da);sc=merge_state(sc,kc,dc)
+        self.assertEqual(sa['voted']['id'],'j:1');self.assertTrue(sc['ipBlocked']);self.assertIsNone(sc['voted'])
+        self.assertEqual((await self.vote(b,'j:2'))[0],200);self.assertEqual((await event(rb))['voted']['id'],'j:2')
+        async def advance(r,state,phase,round_number):
+            while state['phase']!=phase or state['round']!=round_number:
+                k,d=await event(r,None,True)
+                if k in ('state','delta'):state=merge_state(state,k,d)
+            return state
+        await self.app.hub.run(lambda:self.game.db.execute('update state set deadline=0'))
+        sa,sc=await asyncio.gather(advance(ra,sa,'results',1),advance(rc,sc,'results',1))
+        self.assertEqual(sa['personal']['w']['id'],'j:1');self.assertIsNone(sc['personal']);self.assertEqual(sa['result']['total'],2)
+        rr,sr=await self.stream(a,True);self.assertEqual(sr['personal'],sa['personal']);self.assertEqual(sr['history'],sa['history'])
+        await self.app.hub.run(lambda:self.game.db.execute('update state set deadline=0'))
+        sa,sc,sr=await asyncio.gather(advance(ra,sa,'vote',2),advance(rc,sc,'vote',2),advance(rr,sr,'vote',2))
+        self.assertEqual(len(sa['history']),1);self.assertEqual(sa['history'],sc['history']);self.assertEqual(sa['history'],sr['history']);self.assertIsNone(sa['personal']);self.assertIsNone(sa['voted']);self.assertFalse(sc['ipBlocked'])
+        self.assertGreater(self.app.hub.metrics['sse_full_state_bytes'],self.app.hub.metrics['sse_state_bytes'])
     async def test_async_turnstile_fail_closed(self):
         hub=self.app.hub;sec=hub.sec;sec.enabled=True;sec.hostname='example.test';sec.secret='private-test-key';sec.origin='https://example.test';sec.sitekey='public-test-key'
         class Body:
