@@ -4,15 +4,7 @@
 
 ## 1. GitHub公開と初回導入
 
-ソースを公開リポジトリ `abshrimp/shiritori` のルートに配置する（`.env`・`data/`・秘密情報をコミットしない）。監査済み辞書は別の固定Releaseに添付する。第三者辞書の再配布条件は運営者が確認する。辞書タグはソースの最新版を意味しない。既存の辞書Release資産を上書きしない。固定情報は `deploy/dictionary-release.json`。
-
-```sh
-# 配布資産のあるディレクトリで実行
-shasum -a 256 -c dictionary-2026-12-05-quality.sqlite3.gz.sha256
-gh release create dictionary-2026-12-05 \
-  dictionary-2026-12-05-quality.sqlite3.gz dictionary-2026-12-05-quality.sqlite3.gz.sha256 \
-  --repo abshrimp/shiritori --title 'Audited dictionary 2026-12-05' --latest=false
-```
+`abshrimp/shiritori` のコードと `shiritori-audited-v3.zip` を用意します。辞書キットには実行用DBの圧縮ファイル、固定マニフェスト、IME初回比較用ファイルが入っています。`.env`、`data/`、運用上の秘密情報はリポジトリに含めません。
 
 サーバー（既存ApacheやMinecraftは停止不要）:
 
@@ -20,11 +12,12 @@ gh release create dictionary-2026-12-05 \
 sudo install -d -m 755 -o "$(id -u)" -g "$(id -g)" /opt/shiritori
 git clone https://github.com/abshrimp/shiritori.git /opt/shiritori
 cd /opt/shiritori
-./tools/setup.sh
+unzip /tmp/shiritori-audited-v3.zip -d /tmp/shiritori-audited-v3
+./tools/setup.sh --kit /tmp/shiritori-audited-v3
 nano .env
 ```
 
-辞書未公開時は `./tools/setup.sh --archive /path/to/dictionary-2026-12-05-quality.sqlite3.gz`。公開URL、Turnstileのキー、開始日時を指定する。例（開始日時は実際の未来日時へ変更）:
+先に辞書キット `shiritori-audited-v3.zip` をサーバーの `/tmp/` に配置します。公開URL、Turnstileのキー、開始日時を指定します。例（開始日時は実際の未来日時へ変更）:
 
 ```dotenv
 PUBLIC_ORIGIN=https://shirito.li
@@ -286,15 +279,22 @@ python3 -m tools.build_audited_dictionary \
   --tag dictionary-2026-12-05-audited-v3
 ```
 
-既設環境では先に新しいコードで辞書ワーカーを起動し、生成物のアーカイブとマニフェストを `data/audited/` に置きます。最初の差分収集には `nicoime-baseline.tsv.gz` を `data/` 直下に置いてください。基準ファイルは運用環境で管理します。
+### 監査済み辞書キットの導入
+
+新規サーバーは第1節の `./tools/setup.sh --kit` を使用します。既設サーバーでは、マージ済みの新しいコードとコンテナに更新した後、同じキットを使って辞書を移行します。コマンドは `.env` の `APP_UID` に対応する運用ユーザーで実行します。
 
 ```sh
-sudo docker compose exec -T dictionary-updater python tools/admin.py reload-dictionary \
-  --manifest /app/data/audited/dictionary-release.json \
-  --archive /app/data/audited/dictionary-2026-12-05-audited-v3.sqlite3.gz
+cd /opt/shiritori
+./tools/update.sh
+unzip /tmp/shiritori-audited-v3.zip -d /tmp/shiritori-audited-v3
+./tools/setup.sh --kit /tmp/shiritori-audited-v3 --stage-existing
+sudo docker compose logs --since 10m shiritori
+sudo docker compose exec -T shiritori python tools/admin.py find-word でんじは
 ```
 
-新規セットアップは `./tools/setup.sh --manifest … --archive …` でも導入できます。配布済みReleaseは `--manifest` のみで取得できます。アプリ既定の取得先を変更するときは、公開済みアーカイブを検証したうえで `deploy/dictionary-release.json` を更新します。
+`--stage-existing` は稼働データを残し、新しい辞書を次のラウンド境界で適用します。`find-word` に `電磁波` と `でんじは（ポケモン）` が表示されれば切替済みです。キットのマニフェストでファイルを検証し、初回比較の基準を `data/` に配置します。収集済みの審査DBがある場合は、その比較履歴を引き継ぎます。`.env` の `NICO_AUTO_UPDATE` は定期収集を使う場合に `1` にします。
+
+GitHub Releaseから配布する場合は、アーカイブとチェックサムを新しいタグへ登録できます。アプリ既定の取得先を切り替える場合は、公開済みアーカイブを検証して `deploy/dictionary-release.json` を更新し、初回比較用ファイルもサーバーに配置します。上記のキット経由の手順は公開前でも使えます。
 
 事前に通常のペアバックアップを取ることを推奨します。Release世代をまたぐ辞書単体のロールバックは不可です。必要なら移行前の辞書・状態DBのペアを停止状態で復元してください（移行後のゲーム進行は失われます）。辞書や状態DBを手動上書きしないでください。
 

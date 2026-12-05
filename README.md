@@ -23,11 +23,12 @@ Linux、Docker Engine / Compose、Cloudflareの名前付きTunnelとTurnstileが
 sudo install -d -m 755 -o "$(id -u)" -g "$(id -g)" /opt/shiritori
 git clone https://github.com/abshrimp/shiritori.git /opt/shiritori
 cd /opt/shiritori
-./tools/setup.sh
+unzip /tmp/shiritori-audited-v3.zip -d /tmp/shiritori-audited-v3
+./tools/setup.sh --kit /tmp/shiritori-audited-v3
 nano .env
 ```
 
-固定Releaseの初期辞書を取得・検証します。Release未公開時は `./tools/setup.sh --archive /path/to/dictionary-2026-12-04.sqlite3.gz` を使用できます。既存の辞書と `.env` は上書きしません。
+先に辞書キット `shiritori-audited-v3.zip` をサーバーの `/tmp/` に配置してください。セットアップでアーカイブを検証し、実行用DBとニコニコIMEの初回比較用ファイルを配置します。既設サーバーは [辞書移行手順](docs/OPERATIONS.md#監査済み辞書キットの導入) を使用します。
 
 `.env` に公開URL、ホスト名、Turnstileのキーを設定します。
 

@@ -1,7 +1,8 @@
 """Install the audited, pinned dictionary release without overwriting an existing DB."""
-import argparse, gzip, hashlib, json, os, pathlib, sqlite3, tempfile, urllib.request
+import argparse, gzip, hashlib, json, os, pathlib, shutil, sqlite3, sys, tempfile, urllib.request
 from contextlib import closing
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 def verify_database(path, manifest):
     with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro&immutable=1', uri=True)) as db:
@@ -35,9 +36,50 @@ def install(target, manifest, local=None):
         os.link(db,target) # atomically publish, never replace existing DB
     return target
 
+def install_kit(data, kit, *, stage_existing=False):
+    from app.nicoime_review import BASELINE, last_collection, read_baseline
+    from app.release_activation import fsync_directory
+
+    manifest = json.loads((kit / 'dictionary-release.json').read_text())
+    asset = manifest['asset']
+    if pathlib.Path(asset).name != asset or not asset.endswith('.sqlite3.gz'):
+        raise ValueError('Invalid dictionary kit asset name')
+    archive = kit / asset
+    with archive.open('rb') as stream:
+        if archive.stat().st_size != manifest['compressed_size'] or hashlib.file_digest(stream, 'sha256').hexdigest() != manifest['compressed_sha256']:
+            raise ValueError('Invalid dictionary kit archive')
+    data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    baseline = data / BASELINE
+    if last_collection(data) is None:
+        upstream = baseline if baseline.exists() else kit / BASELINE
+        if len(read_baseline(upstream)) < 100000:
+            raise ValueError('Invalid Nico IME baseline')
+        if upstream != baseline:
+            with tempfile.TemporaryDirectory(dir=data) as directory:
+                draft = pathlib.Path(directory) / BASELINE
+                with upstream.open('rb') as src, draft.open('xb') as dst:
+                    shutil.copyfileobj(src, dst)
+                    dst.flush()
+                    os.fsync(dst.fileno())
+                draft.chmod(0o600)
+                os.link(draft, baseline)
+                fsync_directory(data)
+    target = data / 'dictionary.sqlite3'
+    if stage_existing:
+        from tools.reload_dictionary import reload_release
+        return reload_release(data, archive, manifest)
+    return str(install(target, manifest, archive))
+
+
 if __name__=='__main__':
     os.umask(0o077)
     p=argparse.ArgumentParser();p.add_argument('--archive',type=pathlib.Path);p.add_argument('--data',type=pathlib.Path,default=ROOT/'data')
-    p.add_argument('--manifest',type=pathlib.Path,default=ROOT/'deploy/dictionary-release.json');a=p.parse_args()
-    manifest=json.loads(a.manifest.read_text())
-    print(install(a.data/'dictionary.sqlite3',manifest,a.archive))
+    p.add_argument('--manifest',type=pathlib.Path)
+    p.add_argument('--kit',type=pathlib.Path);p.add_argument('--stage-existing',action='store_true');a=p.parse_args()
+    if a.kit:
+        if a.manifest or a.archive:p.error('--kit supplies both the manifest and archive')
+        print(json.dumps(install_kit(a.data,a.kit,stage_existing=a.stage_existing),ensure_ascii=False))
+    else:
+        if a.stage_existing:p.error('--stage-existing requires --kit')
+        manifest=json.loads((a.manifest or ROOT/'deploy/dictionary-release.json').read_text())
+        print(install(a.data/'dictionary.sqlite3',manifest,a.archive))
