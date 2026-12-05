@@ -50,8 +50,13 @@ class DeviceHTTP(unittest.IsolatedAsyncioTestCase):
         keys=[r[0] for r in self.game.db.execute('SELECT ip_hash FROM ip_votes')]
         self.assertEqual(len(keys),3)
         self.assertTrue(all(len(k)==64 for k in keys))
-        await self.app.hub.run(lambda:self.game.db.execute('UPDATE state SET deadline=0'),priority=True)
-        await self.app.hub.run(lambda:self.game.db.execute('UPDATE state SET deadline=0'),priority=True)
+        # Hub.run advances before the supplied operation, not afterwards.
+        # Advance each forced boundary explicitly on the serialized executor.
+        for phase in ('results','vote'):
+            await self.app.hub.run(lambda:self.game.db.execute('UPDATE state SET deadline=0'),priority=True)
+            await self.app.hub.run(priority=True)
+            self.assertEqual(self.app.hub.common['phase'],phase)
+        self.assertEqual(self.app.hub.common['attempt'],2)
         self.assertEqual(self.game.db.execute('SELECT count(*) FROM ip_votes').fetchone()[0],0)
 
     async def test_legacy_round_keys_and_missing_signal(self):
