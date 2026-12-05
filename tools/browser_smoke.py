@@ -26,7 +26,31 @@ def run(engine,executable=None):
                 context=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce')
                 context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(base+'/') else route.abort())
                 page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-                page.goto(base+'/');expect(page.locator('#launch-wait')).to_be_visible(timeout=10000);assert page.title().startswith('全人類しりとり')
+                # Hold the first state response to test the initial loading UI independently of network speed.
+                pending=[]
+                page.route('**/api/state',lambda route:pending.append(route))
+                with page.expect_request('**/api/state',timeout=10000):
+                    page.goto(base+'/',wait_until='domcontentloaded')
+                expect(page.locator('#initial-loading')).to_be_visible()
+                expect(page.locator('#play')).to_be_hidden()
+                expect(page.locator('#history-trigger')).to_be_disabled()
+                # The route callback is dispatched while Playwright is processing page events.
+                assert len(pending)==1
+                pending[0].continue_();page.unroute('**/api/state')
+                expect(page.locator('#launch-wait')).to_be_visible(timeout=10000)
+                expect(page.locator('#initial-loading')).to_be_hidden()
+                assert page.title().startswith('全人類しりとり')
+                page.emulate_media(reduced_motion='no-preference')
+                page.locator('[data-legal="privacy-policy"]').click()
+                dialog=page.locator('#privacy-policy')
+                expect(dialog).to_be_visible()
+                assert dialog.evaluate("(el)=>getComputedStyle(el).animationDuration")=='0.34s'
+                assert dialog.evaluate("(el)=>{el.querySelector('[data-close-legal]').click();return el.open && el.classList.contains('is-closing')}")
+                expect(dialog).to_be_hidden(timeout=2000)
+                page.locator('[data-legal="terms-of-service"]').click()
+                page.keyboard.press('Escape')
+                expect(page.locator('#terms-of-service')).to_be_hidden(timeout=2000)
+                page.emulate_media(reduced_motion='reduce')
                 for width in (320,390,768,1280,2560):
                     page.set_viewport_size({'width':width,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),width
                 page.set_viewport_size({'width':390,'height':844});page.locator('#theme-toggle').click()
