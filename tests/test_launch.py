@@ -22,6 +22,30 @@ class Launch(unittest.TestCase):
         if self.g:self.g.db.close();self.g=None
     def start(self,target=None):
         self.close();self.g=Game(self.lex,self.state,start_at=target,skip_unattended=True);return self.g
+    def test_seeded_launch_and_restart(self):
+        with closing(sqlite3.connect(self.lex)) as db, db:
+            db.executemany('insert into words values(?,?,?,?,?,?,?,?,?,?)',[
+                row('j:2','しりとり','しりとり'),row('j:3','尻取り','しりとり'),
+                row('j:4','りす','りす')])
+        self.start(BASE+35000);self.close()
+        self.g=Game(self.lex,self.state,seed_shiritori=True)
+        self.assertEqual(self.g.history('',0)['total'],0)
+        self.t=BASE+35000;self.g.advance();s=self.g.state('a')
+        self.assertEqual((s['phase'],s['round'],s['attempt'],s['letter']),('vote',2,2,'り'))
+        self.assertEqual([(r['round'],r['word']) for r in s['history']],[(1,'しりとり')])
+        self.assertEqual(self.g.history_cursor('',0)['total'],1)
+        self.assertEqual(self.g.db.execute('SELECT count(*) FROM round_results').fetchone()[0],0)
+        self.assertEqual(dict(self.g.db.execute('SELECT key,n FROM usage')),{'j:2':1,'j:3':1})
+        self.assertEqual(self.g.search('りす',2)['options'][0]['id'],'j:4')
+        self.close();self.g=Game(self.lex,self.state,seed_shiritori=True)
+        self.assertEqual(self.g.history('',0)['total'],1)
+        self.assertEqual(self.g.state('a')['round'],2)
+    def test_seeded_immediate_launch_without_dictionary_entry(self):
+        self.t=BASE+5000;self.g=Game(self.lex,self.state,seed_shiritori=True)
+        s=self.g.state('a')
+        self.assertEqual((s['round'],s['letter']), (2,'り'))
+        self.assertEqual(s['history'][0]['word'],'しりとり')
+        self.assertEqual(self.g.history_cursor('',0)['total'],1)
     def test_parser(self):
         self.assertIsNone(parse_start_at(''))
         self.assertEqual(parse_start_at('2026-12-05T12:00:05'),parse_start_at('2026-12-05T03:00:05Z'))

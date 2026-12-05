@@ -38,10 +38,10 @@ def pack(r):
     if r is None:return None
     return {k:r[k] for k in ('id','word','reading','nico','hint','usage')}
 class Game:
-    def __init__(self, dictionary, state, vote_ms=25000, result_ms=5000, initial='し', *, aligned=True, skip_unattended=False, start_at=None):
+    def __init__(self, dictionary, state, vote_ms=25000, result_ms=5000, initial='し', *, aligned=True, skip_unattended=False, start_at=None, seed_shiritori=False):
         if aligned and (vote_ms,result_ms)!=(25000,5000):raise ValueError('Fixed schedule requires 25s voting and 5s results')
         if start_at is not None and (not aligned or type(start_at) is not int or start_at%ROUND_MS!=OPENING_MS):raise ValueError("Invalid aligned game start")
-        self.aligned=aligned;self.state_path=pathlib.Path(state).resolve()
+        self.aligned=aligned;self.seed_shiritori=seed_shiritori;self.state_path=pathlib.Path(state).resolve()
         if (self.state_path.parent/".restore-in-progress").exists():raise RuntimeError("Interrupted restore: run tools/restore.py --recover before startup")
         self.lock=threading.RLock();self.dictionary=pathlib.Path(dictionary).resolve();self.pool_cache={};self.live_count=None;self.vote_ms=vote_ms;self.result_ms=result_ms;self.online={};self.rate={}
         if not pathlib.Path(dictionary).is_file():raise RuntimeError('Import dictionary first')
@@ -71,12 +71,19 @@ class Game:
         self.db.execute("PRAGMA secure_delete=ON")
         self.control_revision=-1
         t=now()
-        if start_at is not None and t<start_at:
-            self.db.execute('INSERT OR IGNORE INTO state VALUES(1,1,1,?,?,?,NULL)',(initial,'waiting',start_at))
-        elif self.aligned and t<boundary(t)+OPENING_MS:
-            self.db.execute('INSERT OR IGNORE INTO state VALUES(1,1,1,?,?,?,?)',(initial,'results',boundary(t)+OPENING_MS,waiting_result(initial,t)))
-        else:
-            self.db.execute('INSERT OR IGNORE INTO state VALUES(1,1,1,?,?,?,NULL)',(initial,'vote',boundary(t)+ROUND_MS if self.aligned else t+vote_ms))
+        self.db.execute('BEGIN IMMEDIATE')
+        try:
+            if start_at is not None and t<start_at:
+                created=self.db.execute('INSERT OR IGNORE INTO state VALUES(1,1,1,?,?,?,NULL)',(initial,'waiting',start_at))
+            elif self.aligned and t<boundary(t)+OPENING_MS:
+                created=self.db.execute('INSERT OR IGNORE INTO state VALUES(1,1,1,?,?,?,?)',(initial,'results',boundary(t)+OPENING_MS,waiting_result(initial,t)))
+            else:
+                created=self.db.execute('INSERT OR IGNORE INTO state VALUES(1,1,1,?,?,?,NULL)',(initial,'vote',boundary(t)+ROUND_MS if self.aligned else t+vote_ms))
+            if created.rowcount and self.seed_shiritori and self.s()['phase']!='waiting':
+                self.seed_start_word(t)
+            self.db.execute('COMMIT')
+        except BaseException:
+            self.db.execute('ROLLBACK');raise
         # Only a never-launched game can be rescheduled. An empty setting preserves
         # a persisted waiting deadline; once launched, a restart never rewinds it.
         if start_at is not None and self.s()['phase']=='waiting':
@@ -101,6 +108,19 @@ class Game:
         self.recovering=True
         try:self.advance()
         finally:self.recovering=False
+    def seed_start_word(self,t):
+        """Add the fixed first word without inventing a vote or completed tally."""
+        word='しりとり'
+        row=self.db.execute('SELECT id,usage,nico,hint FROM lex.words WHERE reading=? ORDER BY (word=?) DESC,jmdict DESC,id LIMIT 1',(word,word)).fetchone()
+        key,usage,nico,hint=tuple(row) if row else ('seed:shiritori','seed:shiritori',None,None)
+        self.db.execute('INSERT INTO history VALUES(?,?,?,?,?,?,?,?,?,?)',(1,word,word,key,usage,nico,hint,t,0,1))
+        index_history(self.db,1,word,word)
+        self.db.execute('INSERT INTO usage VALUES(?,1) ON CONFLICT(key) DO UPDATE SET n=max(n,1)',(usage,))
+        self.db.execute('INSERT INTO usage SELECT DISTINCT usage,1 FROM lex.words WHERE reading=? ON CONFLICT(key) DO UPDATE SET n=max(n,1)',(word,))
+        state=self.s()
+        result=waiting_result('り',t) if state['phase']=='results' else None
+        self.db.execute('UPDATE state SET round=2,attempt=2,letter=?,result=? WHERE singleton=1',('り',result))
+        self.pool_cache.clear()
     def s(self): return self.db.execute('SELECT * FROM state').fetchone()
     def pool(self,s):
         chars=[s['letter']]+([ALT[s['letter']]] if s['letter'] in ALT else [])
@@ -165,6 +185,8 @@ class Game:
                     else:
                         phase='vote';deadline=boundary(t)+ROUND_MS;result=None
                     self.db.execute('UPDATE state SET phase=?,deadline=?,result=? WHERE singleton=1',(phase,deadline,result))
+                    if self.seed_shiritori and s['round']==1 and s['attempt']==1:
+                        self.seed_start_word(t)
                 elif s['phase']=='vote':
                     opened=s['deadline'] if self.aligned else t
                     rows=self.db.execute('SELECT w.*,count(*) AS n FROM votes v JOIN lex.words w ON v.word=w.id WHERE attempt=?'+ELIGIBLE+' GROUP BY w.id ORDER BY n DESC',(s['attempt'],)).fetchall()
