@@ -1,6 +1,6 @@
 import gzip, pathlib, shutil, sqlite3, tempfile, unittest
 from contextlib import closing
-from unittest.mock import patch
+from unittest.mock import patch, call
 from app.priority_dictionary import add_priority, has_priority, priority, TABLE
 from app.server import Game
 from app.update_dictionary import refresh
@@ -37,9 +37,9 @@ class Priority(unittest.TestCase):
             self.assertEqual(dict(db.execute('SELECT id,weight FROM auto_priority')),{'j:1':100,'j:2':10})
     def start(self):
         self.g=Game(self.lex,self.state,aligned=False)
-    def choose(self,ticket=0):
+    def choose(self,ticket=0,index=0):
         s=self.g.s();base,chars,minimum=self.g.pool(s)
-        with patch('app.server.secrets.randbelow',return_value=ticket) as draw:
+        with patch('app.server.secrets.randbelow',side_effect=[ticket,index]) as draw:
             result=self.g.auto_word(base,chars,minimum)
         return result,draw
     def close_phase(self):
@@ -49,8 +49,8 @@ class Priority(unittest.TestCase):
             self.assertEqual(priority(tags),expected)
     def test_exact_weighted_draw_and_cycle(self):
         self.enrich();self.start()
-        for ticket,expected in [(0,'j:1'),(99,'j:1'),(100,'j:2'),(109,'j:2')]:
-            result,draw=self.choose(ticket);self.assertEqual(result['id'],expected);draw.assert_called_once_with(110)
+        for ticket,expected in [(0,'j:1'),(99_999_999,'j:1'),(100_000_000,'j:2'),(100_000_099,'j:2')]:
+            result,draw=self.choose(ticket);self.assertEqual(result['id'],expected);self.assertEqual(draw.call_args_list,[call(100_000_100),call(1)])
         # Exhaust JMdict in this cycle before moving to Nico.
         self.g.db.execute("INSERT INTO usage VALUES('j:1',1),('j:2',1)")
         self.g.pool_cache.clear()
@@ -62,7 +62,18 @@ class Priority(unittest.TestCase):
         # All eligible entries now have usage=1. Same current letter permits cycle 2.
         self.g.pool_cache.clear()
         self.assertEqual(self.g.state('a')['cycle'],2)
-        result,draw=self.choose();self.assertEqual(result['id'],'j:1');draw.assert_called_once_with(110)
+        result,draw=self.choose();self.assertEqual(result['id'],'j:1');self.assertEqual(draw.call_args_list,[call(100_000_100),call(1)])
+    def test_many_rare_words_do_not_outweigh_common_tier(self):
+        self.enrich()
+        with closing(sqlite3.connect(self.lex)) as db,db:
+            db.executemany('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',[row(f'j:{i}',f'し{i}し','しし') for i in range(3,1003)])
+        self.start()
+        result,draw=self.choose(99_999_999)
+        self.assertEqual(result['id'],'j:1')
+        self.assertEqual(draw.call_args_list,[call(100_000_101),call(1)])
+        result,draw=self.choose(100_000_100,999)
+        self.assertEqual(result['id'],'j:999')
+        self.assertEqual(draw.call_args_list,[call(100_000_101),call(1000)])
     def test_old_schema_then_boundary_activation_and_nico_refresh(self):
         self.start()
         result,draw=self.choose();self.assertEqual(result['jmdict'],1);draw.assert_not_called()
@@ -71,7 +82,7 @@ class Priority(unittest.TestCase):
         self.assertFalse(has_priority(self.g.db,'lex'))
         self.g.apply_pending()
         self.assertTrue(has_priority(self.g.db,'lex'))
-        result,draw=self.choose(100);self.assertEqual(result['id'],'j:2');draw.assert_called_once_with(110)
+        result,draw=self.choose(100_000_000);self.assertEqual(result['id'],'j:2');self.assertEqual(draw.call_args_list,[call(100_000_100),call(1)])
         refresh(self.lex,pending,{('しお','しお'),('しんし','しんし')},min_count=1)
         with closing(sqlite3.connect(pending)) as db:
             self.assertEqual(dict(db.execute('SELECT id,weight FROM auto_priority')),{'j:1':100,'j:2':10})
@@ -80,7 +91,7 @@ class Priority(unittest.TestCase):
         self.enrich();self.start()
         self.g.db.execute("INSERT INTO blocked_words VALUES('j:1')")
         self.g.pool_cache.clear()
-        result,draw=self.choose();self.assertEqual(result['id'],'j:2');draw.assert_called_once_with(10)
+        result,draw=self.choose();self.assertEqual(result['id'],'j:2');self.assertEqual(draw.call_args_list,[call(100),call(1)])
         self.g.vote('a',1,self.rows[2][0]);self.close_phase()
         result=self.g.state('a')['result']
         self.assertFalse(result['auto']);self.assertEqual(result['ranks'][0]['w']['id'],self.rows[2][0])
