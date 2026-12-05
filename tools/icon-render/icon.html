@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>全人類しりとり Icon</title>
+<style>
+:root{--blue:#2f47ff;--yellow:#ffd53d;--white:#fff}
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}
+body{display:grid;place-items:center}
+.canvas{position:relative;width:512px;height:512px;transform:scale(var(--scale,1));flex:none}
+.ring{position:absolute;inset:16px;border-radius:50%;background:conic-gradient(var(--yellow) 0deg 72deg,var(--blue) 72deg 360deg);box-shadow:0 2px 5px rgba(47,71,255,.18)}
+.ring::after{content:'';position:absolute;inset:46px;border-radius:50%;background:var(--white)}
+.glyph{position:absolute;inset:0;width:100%;height:100%;color:var(--blue);transform:scale(1.09)}
+/* Full-bleed variants preserve the proportions of the 480px mark. */
+body.flat .ring{inset:0;box-shadow:none}
+body.flat .ring::after{inset:calc(46px * 512 / 480)}
+body.flat .glyph{transform:scale(calc(1.09 * 512 / 480))}
+body.apple{background:var(--blue)}
+body.apple .ring{background:conic-gradient(var(--blue) 0deg 72deg,var(--yellow) 72deg 360deg)}
+</style></head><body><div class="canvas"><div class="ring"></div><svg class="glyph" viewBox="0 0 512 512" aria-label="し"><path fill="currentColor" d="M224 169C217 169 211 175 211 182V303C211 336 231 355 265 355C298 355 323 338 336 311C340 304 336 295 329 292C322 289 315 292 311 300C302 319 285 329 265 329C245 329 237 319 237 301V182C237 175 231 169 224 169Z"/></svg></div><script>function fit(){document.documentElement.style.setProperty('--scale',Math.min(innerWidth,innerHeight)/512);document.querySelector('.canvas').style.position='absolute';document.querySelector('.canvas').style.left='calc(50% - 256px)';document.querySelector('.canvas').style.top='calc(50% - 256px)'}fit();addEventListener('resize',fit);const params=new URLSearchParams(location.search);if(params.has('apple'))document.body.classList.add('apple');else if(params.has('flat'))document.body.classList.add('flat');</script></body></html>

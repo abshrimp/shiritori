@@ -1,6 +1,6 @@
 """Origin-side abuse controls. No raw IPs are persisted by the application."""
 import hashlib, hmac, ipaddress, json, math, os, threading, time, urllib.request
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from urllib.parse import urlsplit
 
 class Security:
@@ -22,6 +22,7 @@ class Security:
         if bool(self.sitekey)!=bool(self.secret) or (self.sitekey and not self.hostname):raise RuntimeError('Incomplete Turnstile configuration')
         self.enabled=bool(self.sitekey)
         self.lock=threading.Lock();self.buckets=OrderedDict();self.guest_buckets=OrderedDict();self.global_buckets={};self.bucket_limit=int(os.getenv('RATE_BUCKET_LIMIT','200000'))
+        self.session_buckets=OrderedDict()
         if not 1<=self.bucket_limit<=1000000:raise RuntimeError("Invalid RATE_BUCKET_LIMIT")
         if any(n.prefixlen==0 for n in self.proxies):raise RuntimeError("Never trust all proxy addresses")
         if not self.dev and os.getenv("SECURE_COOKIE","1")!="1":raise RuntimeError("Production requires SECURE_COOKIE=1")
@@ -59,6 +60,33 @@ class Security:
             tokens,last=old or (capacity,t);tokens=min(capacity,tokens+(t-last)*per_second)
             buckets[key]=(max(0,tokens-1) if tokens>=1 else tokens,t)
             return tokens>=1
+    def allow_session(self,client,route,capacity,*,attempt=None,period=60):
+        """Bounded authenticated-session quotas; attempt is server-derived.
+        Search uses one counter per attempt; other routes use sliding windows.
+        Expired entries may be pruned, but active quotas are never evicted.
+        """
+        t=time.monotonic()
+        key=(client,route)
+        with self.lock:
+            buckets=self.session_buckets
+            for _ in range(128):
+                if not buckets or t-next(iter(buckets.values()))[0]<=120:break
+                buckets.popitem(last=False)
+            old=buckets.pop(key,None)
+            if old is None and len(buckets)>=self.bucket_limit:return False
+            if old is None or old[1]!=attempt:
+                value=0 if attempt is not None else deque()
+            else:value=old[2]
+            if attempt is not None:
+                allowed=value<capacity
+                if allowed:value+=1
+            else:
+                while value and t-value[0]>=period:value.popleft()
+                allowed=len(value)<capacity
+                if allowed:value.append(t)
+            buckets[key]=(t,attempt,value)
+            return allowed
+
     def allow_global(self,key,capacity,per_second):
         # Separate fixed route buckets: source-IP table exhaustion cannot evict them.
         t=time.monotonic()

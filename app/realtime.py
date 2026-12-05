@@ -382,8 +382,14 @@ class App:
             guest=admitted_session is None
             vote_group=device_group(group,admitted_session)
             if p not in ('/api/state','/api/admit') and guest:return self.reply(403,{'error':'接続認証が必要です','admissionRequired':True})
-            limits={'/api/admit':(3,.1),'/api/events':(8,.5),'/api/state':(15,4),'/api/search':(15,3),'/api/history':(10,1),'/api/vote':(6,.5)}
-            if not sec.allow((group,'all'),120,20,guest=guest) or not sec.allow((group,p),*limits[p],guest=guest):raise Busy()
+            limits={'/api/admit':(3,.1),'/api/events':(8,.5),'/api/state':(15,1 if guest else 2),'/api/search':(15,3),'/api/history':(10,.5),'/api/vote':(6,.5)}
+            if not sec.allow((group,'all'),120,10,guest=guest) or not sec.allow((group,p),*limits[p],guest=guest):raise Busy()
+            # Use the signed session ID, not user-supplied attempt or device hints.
+            # Charge cache hits too; keep guest traffic outside the session table.
+            if not guest:
+                if p=='/api/search' and not sec.allow_session(client,p,30,attempt=h.common['attempt']):raise Busy()
+                if p=='/api/history' and not sec.allow_session(client,p,20):raise Busy()
+                if p=='/api/state' and not sec.allow_session(client,p,60):raise Busy()
             if p=='/api/vote':
                 if self.active_votes>=h.vote_limit:h.impairment();raise Busy()
                 self.active_votes+=1;vote_admitted=True
