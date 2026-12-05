@@ -1,5 +1,5 @@
 """Refresh Nico IME entries without rerunning the audited JMdict normalization."""
-import argparse, collections, datetime, json, logging, pathlib, shutil, sqlite3, tempfile, time, urllib.request, zipfile, io
+import argparse, collections, datetime, json, logging, pathlib, shutil, sqlite3, tempfile, time, urllib.request, zipfile, io, re
 from app.import_dictionary import norm, tail
 from app.priority_dictionary import has_priority,stage as stage_priority
 from contextlib import closing
@@ -10,6 +10,19 @@ from app.health import write_status
 URL='https://tkido.com/nicoime/nicoime.zip'
 JST=datetime.timezone(datetime.timedelta(hours=9))
 MAX_ZIP=80*1024*1024; MAX_TEXT=100*1024*1024
+
+# Release-specific, audited exceptions keep independent lexical items such as 百.
+# Enable only after a dictionary containing the audited policy has been installed.
+SINGLE_KANJI=re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]')
+
+def single_kanji_allowlist(db):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='single_kanji_allowlist'").fetchone():
+        return None
+    return set(tuple(r) for r in db.execute('SELECT word,reading FROM single_kanji_allowlist'))
+
+def eligible_standalone(pair, allowlist):
+    return allowlist is None or not SINGLE_KANJI.fullmatch(pair[0]) or pair in allowlist
+
 
 def pairs(data):
     for enc in ('utf-16','utf-8-sig','cp932'):
@@ -71,12 +84,13 @@ def refresh(source,dest,incoming,min_count=100000):
                 for a in set(json.loads(r['aliases'])):matches[a,r['reading']].append(r['id'])
             # Match exact (original spelling, reading) only when a single JMdict ID owns it.
             exact={(r['word'],r['reading']):r['id'] for r in jrows if r['jmdict']}
+            allowlist=single_kanji_allowlist(db)
             matched=collections.defaultdict(set);standalone=set()
             for pair in incoming:
                 ids=matches.get(pair,[])
                 if exact.get(pair) in ids:ids=[exact[pair]]
                 if len(ids)==1:matched[ids[0]].add(pair[0])
-                else:standalone.add(pair)
+                elif eligible_standalone(pair,allowlist):standalone.add(pair)
             for r in jrows:
                 if not r['jmdict']:continue
                 titles=matched.get(r['id'],set());aliases=json.loads(r['aliases'])
