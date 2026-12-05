@@ -1,6 +1,7 @@
 """Refresh Nico IME entries without rerunning the audited JMdict normalization."""
 import argparse, collections, datetime, json, logging, pathlib, shutil, sqlite3, tempfile, time, urllib.request, zipfile, io
 from app.import_dictionary import norm, tail
+from app.priority_dictionary import has_priority,stage as stage_priority
 from contextlib import closing
 from app.instance_lock import acquire
 import os
@@ -103,9 +104,18 @@ def refresh(source,dest,incoming,min_count=100000):
 
 def scheduler(dictionary):
     dictionary=pathlib.Path(dictionary);pending=dictionary.with_name(dictionary.name+'.pending');stamp=dictionary.with_name(dictionary.name+'.nico-date')
+    priority_retry=0
     while True:
+        t=datetime.datetime.now(JST);day=t.date().isoformat()
+        if not pending.exists() and time.monotonic()>=priority_retry:
+            priority_retry=time.monotonic()+3600
+            try:
+                with closing(sqlite3.connect(dictionary.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+                    needed=not has_priority(db)
+                if needed:logging.info('JMdict priorities staged: %s',stage_priority(dictionary))
+            except Exception:
+                logging.exception('JMdict priority refresh failed; keeping existing dictionary')
         try:
-            t=datetime.datetime.now(JST);day=t.date().isoformat()
             if t.hour>=5 and not pending.exists() and (not stamp.exists() or stamp.read_text().strip()!=day):
                 if shutil.disk_usage(dictionary.parent).free<dictionary.stat().st_size*3+int(os.getenv("MIN_FREE_MIB","256"))*1024**2:raise RuntimeError("Insufficient disk space for dictionary refresh")
                 result=refresh(dictionary,pending,download());tmp=stamp.with_suffix('.tmp');tmp.write_text(day);tmp.replace(stamp);logging.info('Nico dictionary staged: %s',result);write_status(dictionary.parent,'dictionary',{'ok':True})

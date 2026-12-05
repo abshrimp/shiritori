@@ -40,7 +40,7 @@ def run(engine,executable=None):
                         time.sleep(.3)
                     raise AssertionError(f'Announcement revision {revision} not published: {last!r}')
                 announce(message)
-                context=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce')
+                context=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce',color_scheme='light')
                 context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(base+'/') else route.abort())
                 page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 # Hold the first state response to test the initial loading UI independently of network speed.
@@ -66,12 +66,14 @@ def run(engine,executable=None):
                 page.locator('#announcement-close').click()
                 expect(notice).to_be_hidden()
                 assert page.title().startswith('全人類しりとり')
+                assert page.locator('body').evaluate("(el)=>getComputedStyle(el).backgroundColor")=='rgb(64, 88, 214)'
+                expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#4058d6')
                 page.emulate_media(reduced_motion='no-preference')
                 page.locator('[data-legal="privacy-policy"]').click()
                 dialog=page.locator('#privacy-policy')
                 expect(dialog).to_be_visible()
                 assert dialog.evaluate("(el)=>getComputedStyle(el).animationDuration")=='0.34s'
-                assert dialog.evaluate("(el)=>{el.querySelector('[data-close-legal]').click();return el.open && el.classList.contains('is-closing')}")
+                assert dialog.evaluate("(el)=>{el.querySelector('[data-close-legal]').click();return el.open && el.classList.contains('is-closing') && getComputedStyle(el).animationDuration==='0.16s' && getComputedStyle(el,'::backdrop').animationDuration==='0.16s'}")
                 expect(dialog).to_be_hidden(timeout=2000)
                 page.locator('[data-legal="terms-of-service"]').click()
                 page.keyboard.press('Escape')
@@ -79,20 +81,104 @@ def run(engine,executable=None):
                 page.emulate_media(reduced_motion='reduce')
                 for width in (320,390,768,1280,2560):
                     page.set_viewport_size({'width':width,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),width
+                    overscroll=page.evaluate("""() => {
+                        const mobile=matchMedia('(max-width:700px), (pointer:coarse)').matches;
+                        const nodes=[document.documentElement,document.body,...document.querySelectorAll('.archive-scroll,.legal-content,.announcement-content')];
+                        return {mobile,styles:nodes.map(el=>[getComputedStyle(el).overscrollBehaviorX,getComputedStyle(el).overscrollBehaviorY])};
+                    }""")
+                    if overscroll['mobile']:assert all(pair==['none','none'] for pair in overscroll['styles']),(width,overscroll)
+                    for selector in ('#theme-toggle','#share-link'):
+                        box=page.locator(selector).bounding_box()
+                        size=40 if width<=700 else 34
+                        assert abs(box['width']-size)<1 and abs(box['height']-size)<1,(width,selector,box)
+                        assert box['x']>=0 and box['x']+box['width']<=width,(width,selector,box)
                 page.set_viewport_size({'width':390,'height':844});page.locator('#theme-toggle').click()
+                assert page.locator('body').evaluate("(el)=>getComputedStyle(el).backgroundColor")=='rgb(16, 16, 16)'
+                expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#101010')
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
+                assert page.locator('#history-trigger').bounding_box()['height']>=40
+                assert page.locator('#status-switch').bounding_box()['height']>=40
                 expect(notice).to_be_hidden()  # SSE round transitions must not reopen it.
+                page.emulate_media(reduced_motion='no-preference')
+                ring=page.locator('#progress')
+                assert ring.evaluate("(el)=>getComputedStyle(el).transitionDuration")=='0s'
+                samples=ring.evaluate("""el => new Promise(resolve=>{
+                    const values=[];
+                    function sample(){
+                        values.push(parseFloat(el.style.strokeDashoffset));
+                        if(values.length===12)resolve(values);
+                        else requestAnimationFrame(sample);
+                    }
+                    requestAnimationFrame(sample);
+                })""")
+                assert all(0<=v<=100 for v in samples),samples
+                assert len(set(samples))>=6,samples
+                assert samples[-1]>samples[0],samples
+                page.emulate_media(reduced_motion='reduce')
                 context.set_offline(True);time.sleep(.5);context.set_offline(False)
                 page.reload();expect(page.locator('#query')).to_be_enabled(timeout=10000)
                 expect(notice).to_be_visible()
                 page.keyboard.press('Escape');expect(notice).to_be_hidden()
                 announce('')
-                page.locator('#query').fill('しし');page.locator('.search-btn').click();expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
-                page.locator('#submit').click();expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
+                page.emulate_media(reduced_motion='no-preference')
+                def hold_request(pattern,action):
+                    held=[]
+                    handler=lambda route:held.append(route)
+                    page.route(pattern,handler)
+                    with page.expect_request(pattern,timeout=5000):action()
+                    for _ in range(80):
+                        if held:break
+                        page.wait_for_timeout(25)
+                    assert len(held)==1,(pattern,len(held))
+                    return lambda:(held[0].continue_(),page.unroute(pattern,handler))
+                page.locator('#query').fill('しし')
+                release=hold_request('**/api/search?*',lambda:page.locator('.search-btn').click())
+                expect(page.locator('#options')).to_have_attribute('aria-busy','true')
+                expect(page.locator('.candidate-loading')).to_be_visible()
+                expect(page.locator('.search-btn')).to_be_disabled()
+                expect(page.locator('#submit')).to_be_disabled()
+                assert page.locator('.candidate-loading').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
+                release()
+                expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
+                expect(page.locator('#options')).to_have_attribute('aria-busy','false')
+                expect(page.locator('.candidate-loading')).to_have_count(0)
+                release=hold_request('**/api/vote',lambda:page.locator('#submit').click())
+                expect(page.locator('#submit')).to_have_attribute('aria-busy','true')
+                expect(page.locator('#submit-label')).to_contain_text('送信中')
+                expect(page.locator('#submit')).to_be_disabled()
+                expect(page.locator('#query')).to_be_disabled()
+                release()
+                expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
+                expect(page.locator('#submit')).to_have_attribute('aria-busy','false')
                 second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled();expect(second.locator('#announcement-dialog')).to_be_hidden()
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
+                release=hold_request('**/api/history?*',lambda:page.locator('#history-trigger').click())
+                expect(page.locator('#archive-count')).to_contain_text('履歴を読み込み中')
+                expect(page.locator('#archive-list')).to_have_attribute('aria-busy','true')
+                assert page.locator('#archive-count').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
+                release()
+                expect(page.locator('#archive-list')).to_have_attribute('aria-busy','false')
+                expect(page.locator('#archive-count')).not_to_contain_text('読み込み中')
+                page.keyboard.press('Escape');expect(page.locator('#history-dialog')).to_be_hidden()
                 page.goto(base+'/privacy');assert 'プライバシーポリシー' in page.title();assert not errors,errors
+                # Exercise connection verification with a mocked widget, never an external challenge.
+                auth=context.new_page()
+                state_requests=[]
+                def require_admission(route):
+                    state_requests.append(1)
+                    if len(state_requests)==1:route.fulfill(json={'admissionRequired':True,'turnstileSiteKey':'test'})
+                    else:route.continue_()
+                auth.route('**/api/state',require_admission)
+                auth.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
+                auth.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');return 1},remove(){}};"))
+                auth.goto(base+'/',wait_until='domcontentloaded')
+                expect(auth.locator('#loading-status')).to_contain_text('Cloudflare 認証中',timeout=10000)
+                expect(auth.locator('#initial-loading')).to_be_visible()
+                auth.wait_for_function("typeof window.finishMockAdmission==='function'")
+                auth.evaluate("window.finishMockAdmission()")
+                expect(auth.locator('#initial-loading')).to_be_hidden(timeout=10000)
+                auth.close()
                 print(engine.name,'browser flow passed',flush=True)
             finally:
                 try:

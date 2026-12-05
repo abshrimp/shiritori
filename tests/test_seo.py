@@ -48,6 +48,7 @@ class Metadata(unittest.TestCase):
     def test_manifest(self):
         with patch.dict(os.environ,{},clear=True):
             resources=SEO(SimpleNamespace()).resources(ROOT/'static'); manifest=json.loads(resources['/manifest.json'][0]);self.assertEqual(manifest['start_url'],'/')
+            self.assertEqual(manifest['theme_color'],'#4058d6');self.assertEqual(manifest['background_color'],'#4058d6')
             for icon in manifest['icons']:self.assertIn(icon['src'],resources)
 
 class PublicHTTP(unittest.IsolatedAsyncioTestCase):
