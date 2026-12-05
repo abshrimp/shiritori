@@ -272,12 +272,15 @@ class Game:
             rows=list(found.values())
         return {'options':[dict(pack(r),used=r['n']!=m) for r in rows],'message':'一致する言葉がありません'}
     def ip_key(self,attempt,ip):return digest(self.secret,'vote-ip',f'{attempt}:{ip}')
-    def ip_voted(self,attempt,ip):return self.db.execute('SELECT 1 FROM ip_votes WHERE attempt=? AND ip_hash=?',(attempt,self.ip_key(attempt,ip))).fetchone() is not None
+    def ip_keys(self,attempt,group):
+        # A legacy IP-only vote remains protected until this round ends.
+        return (self.ip_key(attempt,group),self.ip_key(attempt,group.split('|',1)[0]))
+    def ip_voted(self,attempt,ip):return self.db.execute('SELECT 1 FROM ip_votes WHERE attempt=? AND ip_hash IN (?,?)',(attempt,*self.ip_keys(attempt,ip))).fetchone() is not None
     def validate_vote(self,client,attempt,word,ip):
         self.advance();s=self.s()
         if control(self.db,now())['maintenance'] or s['phase']!='vote' or attempt!=s['attempt']:raise ValueError('受付終了')
         if self.db.execute('SELECT 1 FROM votes WHERE attempt=? AND client=?',(attempt,client)).fetchone():raise ValueError('投票済みです')
-        if ip and self.ip_voted(attempt,ip):raise ValueError('このIPアドレスからは投票済みです')
+        if ip and self.ip_voted(attempt,ip):raise ValueError('この端末からは投票済みです')
         base,chars,m=self.pool(s);row=self.db.execute('SELECT w.id'+base+' AND w.id=? AND coalesce(u.n,0)=?',(*chars,word,m)).fetchone()
         if not row:raise ValueError('投票できない単語です')
         if now()>=s['deadline']:raise ValueError('受付終了')
