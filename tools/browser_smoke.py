@@ -49,6 +49,7 @@ def run(engine,executable=None):
                 with page.expect_request('**/api/state',timeout=10000):
                     page.goto(base+'/',wait_until='domcontentloaded')
                 expect(page.locator('#initial-loading')).to_be_visible()
+                assert page.evaluate("""() => ['.brand','.logo','#loading-status','#people','#people-count','#opening','.opening-unit'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
                 expect(page.locator('#play')).to_be_hidden()
                 expect(page.locator('#history-trigger')).to_be_disabled()
                 assert page.evaluate("""() => [...document.querySelectorAll('button,button *,a[href],a[href] *')].every(el=>getComputedStyle(el).cursor==='pointer')""")
@@ -73,6 +74,8 @@ def run(engine,executable=None):
                 page.locator('[data-legal="privacy-policy"]').click()
                 dialog=page.locator('#privacy-policy')
                 expect(dialog).to_be_visible()
+                assert dialog.locator('.legal-content p').first.evaluate('(el)=>getComputedStyle(el).cursor')=='text'
+                assert dialog.locator('.legal-content a').first.evaluate('(el)=>getComputedStyle(el).cursor')=='pointer'
                 assert dialog.evaluate("(el)=>getComputedStyle(el).animationDuration")=='0.34s'
                 assert dialog.evaluate("(el)=>{el.querySelector('[data-close-legal]').click();return el.open && el.classList.contains('is-closing') && getComputedStyle(el).animationDuration==='0.16s' && getComputedStyle(el,'::backdrop').animationDuration==='0.16s'}")
                 expect(dialog).to_be_hidden(timeout=2000)
@@ -97,6 +100,10 @@ def run(engine,executable=None):
                 assert page.locator('body').evaluate("(el)=>getComputedStyle(el).backgroundColor")=='rgb(16, 16, 16)'
                 expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#101010')
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
+                assert page.evaluate("""() => ['.search','#query','#prefix','.field-label','.field-label svg','.archive-search','.archive-search svg','#archive-query'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='text')""")
+                assert page.evaluate("""() => ['.clock','.clock-ring','#progress','#letter','#seconds','.clock-label','#people-count','.notice','.next-placeholder'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
+                page.locator('#prefix').click()
+                expect(page.locator('#query')).to_be_focused()
                 assert page.locator('#history-trigger').bounding_box()['height']>=40
                 assert page.locator('#status-switch').bounding_box()['height']>=40
                 expect(notice).to_be_hidden()  # SSE round transitions must not reopen it.
@@ -138,6 +145,8 @@ def run(engine,executable=None):
                 expect(page.locator('.candidate-loading')).to_be_visible()
                 expect(page.locator('.search-btn')).to_be_disabled()
                 expect(page.locator('#submit')).to_be_disabled()
+                assert page.locator('.search-btn').evaluate("(el)=>getComputedStyle(el,'::after').cursor")=='pointer'
+                assert page.locator('.candidate-loading').evaluate('(el)=>getComputedStyle(el).cursor')=='default'
                 assert page.locator('.candidate-loading').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
                 release()
                 expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
