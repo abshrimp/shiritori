@@ -211,6 +211,10 @@ a.history-word-link:focus-visible{outline:2px solid currentColor;outline-offset:
 .launch-wait{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:white;padding:32px 20px 56px;min-height:360px;gap:14px}.launch-wait img{width:92px;height:92px;object-fit:contain;margin-bottom:5px}.launch-wait h2{font-size:clamp(24px,5vw,36px);font-weight:900;margin:0;letter-spacing:.05em}.launch-wait p{margin:0;font-weight:500}.launch-date{font-size:clamp(13px,3vw,17px);opacity:.86;font-variant-numeric:tabular-nums}.launch-count{font-size:clamp(32px,8vw,68px);font-weight:900;line-height:1.2;letter-spacing:.02em;color:var(--yellow);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.launch-note{font-size:13px;opacity:.8}.launch-wait .launch-count:empty{display:none}
 
 .search:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+/* Suppress mobile rubber-band scrolling, pull-to-refresh and scroll chaining. Keep native scrolling. */
+@media (max-width:700px), (pointer:coarse){
+ html,body,.archive-scroll,.legal-content,.announcement-content{overscroll-behavior:none}
+}
 /* Larger mobile header controls; wrap as a group rather than squeezing the buttons. */
 @media(max-width:700px){
  .header{row-gap:10px}
