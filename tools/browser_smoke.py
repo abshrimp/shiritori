@@ -334,6 +334,25 @@ def run(engine,executable=None):
                 expect(archive.locator('#archive-list li').first).to_have_attribute('data-round','202')
                 assert scroll.evaluate('(el)=>el.scrollTop')==0
                 archive.close()
+                # History times always use Tokyo time; only Japanese-zone clients omit JST.
+                from datetime import datetime
+                fixed_at=int(datetime.fromisoformat('2026-12-05T15:33:30+09:00').timestamp()*1000)
+                for zone,suffix in [('Asia/Tokyo',''),('UTC',' JST'),('Asia/Seoul',' JST')]:
+                    tz_context=browser.new_context(timezone_id=zone,viewport={'width':390,'height':844},reduced_motion='reduce')
+                    try:
+                        tz_page=tz_context.new_page()
+                        tz_page.add_init_script("""window.EventSource=class extends EventTarget {
+                            constructor(){super();}
+                            close(){}
+                        };""")
+                        tz_page.route('**/api/state',lambda route:route.fulfill(json={**initial,'serverTime':int(time.time()*1000),'deadline':int(time.time()*1000)+120000}))
+                        tz_page.route('**/api/history?*',lambda route:route.fulfill(json={'items':[{'round':200,'word':'しし','reading':'しし','id':'j:1','at':fixed_at}],'total':1,'next':None}))
+                        tz_page.goto(base+'/')
+                        expect(tz_page.locator('#history-trigger')).to_be_enabled(timeout=10000)
+                        tz_page.locator('#history-trigger').click()
+                        expect(tz_page.locator('#archive-list .archive-time')).to_have_text('2026/12/05 15:33:30'+suffix)
+                    finally:
+                        tz_context.close()
                 page.goto(base+'/privacy');assert 'プライバシーポリシー' in page.title();assert not errors,errors
                 # Exercise connection verification with a mocked widget, never an external challenge.
                 auth=context.new_page()
