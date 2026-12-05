@@ -99,6 +99,22 @@ def run(engine,executable=None):
                 assert page.locator('#history-trigger').bounding_box()['height']>=40
                 assert page.locator('#status-switch').bounding_box()['height']>=40
                 expect(notice).to_be_hidden()  # SSE round transitions must not reopen it.
+                page.emulate_media(reduced_motion='no-preference')
+                ring=page.locator('#progress')
+                assert ring.evaluate("(el)=>getComputedStyle(el).transitionDuration")=='0s'
+                samples=ring.evaluate("""el => new Promise(resolve=>{
+                    const values=[];
+                    function sample(){
+                        values.push(parseFloat(el.style.strokeDashoffset));
+                        if(values.length===12)resolve(values);
+                        else requestAnimationFrame(sample);
+                    }
+                    requestAnimationFrame(sample);
+                })""")
+                assert all(0<=v<=100 for v in samples),samples
+                assert len(set(samples))>=6,samples
+                assert samples[-1]>samples[0],samples
+                page.emulate_media(reduced_motion='reduce')
                 context.set_offline(True);time.sleep(.5);context.set_offline(False)
                 page.reload();expect(page.locator('#query')).to_be_enabled(timeout=10000)
                 expect(notice).to_be_visible()
