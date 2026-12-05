@@ -8,10 +8,10 @@
 
 ```sh
 # 配布資産のあるディレクトリで実行
-shasum -a 256 -c dictionary-2026-12-05-clean.sqlite3.gz.sha256
-gh release create dictionary-2026-12-05 \
-  dictionary-2026-12-05-clean.sqlite3.gz dictionary-2026-12-05-clean.sqlite3.gz.sha256 \
-  --repo abshrimp/shiritori --title 'Audited dictionary 2026-12-05' --latest=false
+shasum -a 256 -c dictionary-2026-12-05-kana.sqlite3.gz.sha256
+gh release create dictionary-2026-12-05-kana \
+  dictionary-2026-12-05-kana.sqlite3.gz dictionary-2026-12-05-kana.sqlite3.gz.sha256 \
+  --repo abshrimp/shiritori --title 'Audited dictionary 2026-12-05 kana' --latest=false
 ```
 
 サーバー（既存ApacheやMinecraftは停止不要）:
@@ -24,7 +24,7 @@ cd /opt/shiritori
 nano .env
 ```
 
-辞書未公開時は `./tools/setup.sh --archive /path/to/dictionary-2026-12-05-clean.sqlite3.gz`。公開URL、Turnstileのキー、開始日時を指定する。例（開始日時は実際の未来日時へ変更）:
+辞書未公開時は `./tools/setup.sh --archive /path/to/dictionary-2026-12-05-kana.sqlite3.gz`。公開URL、Turnstileのキー、開始日時を指定する。例（開始日時は実際の未来日時へ変更）:
 
 ```dotenv
 PUBLIC_ORIGIN=https://shirito.li
