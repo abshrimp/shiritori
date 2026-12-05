@@ -91,12 +91,30 @@ def run(engine,executable=None):
                         return {mobile,styles:nodes.map(el=>[getComputedStyle(el).overscrollBehaviorX,getComputedStyle(el).overscrollBehaviorY])};
                     }""")
                     if overscroll['mobile']:assert all(pair==['none','none'] for pair in overscroll['styles']),(width,overscroll)
-                    for selector in ('#theme-toggle','#share-link'):
+                    if width<=700:expect(page.locator('#theme-toggle')).to_be_hidden()
+                    else:expect(page.locator('#theme-toggle')).to_be_visible()
+                    for selector in (('#share-link',) if width<=700 else ('#theme-toggle','#share-link')):
                         box=page.locator(selector).bounding_box()
                         size=40 if width<=700 else 34
                         assert abs(box['width']-size)<1 and abs(box['height']-size)<1,(width,selector,box)
                         assert box['x']>=0 and box['x']+box['width']<=width,(width,selector,box)
-                page.set_viewport_size({'width':390,'height':844});page.locator('#theme-toggle').click()
+                # Desktop manual choice survives mobile mode, which always follows the OS.
+                page.set_viewport_size({'width':1280,'height':844});page.locator('#theme-toggle').click()
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                page.set_viewport_size({'width':390,'height':844})
+                expect(page.locator('#theme-toggle')).to_be_hidden()
+                expect(page.locator('html')).to_have_attribute('data-theme','light')
+                expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#4058d6')
+                page.emulate_media(color_scheme='dark')
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#101010')
+                page.emulate_media(color_scheme='light')
+                expect(page.locator('html')).to_have_attribute('data-theme','light')
+                page.set_viewport_size({'width':1280,'height':844})
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
+                page.set_viewport_size({'width':390,'height':844})
+                page.emulate_media(color_scheme='dark')
+                expect(page.locator('html')).to_have_attribute('data-theme','dark')
                 assert page.locator('body').evaluate("(el)=>getComputedStyle(el).backgroundColor")=='rgb(16, 16, 16)'
                 expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#101010')
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
