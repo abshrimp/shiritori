@@ -46,8 +46,11 @@ def run(engine,executable=None):
                 # Hold the first state response to test the initial loading UI independently of network speed.
                 pending=[]
                 page.route('**/api/state',lambda route:pending.append(route))
-                with page.expect_request('**/api/state',timeout=10000):
-                    page.goto(base+'/',wait_until='domcontentloaded')
+                try:
+                    with page.expect_request('**/api/state',timeout=10000):
+                        page.goto(base+'/',wait_until='domcontentloaded')
+                except Exception as e:
+                    raise AssertionError(f'Initial state request failed; JavaScript errors: {errors}') from e
                 expect(page.locator('#initial-loading')).to_be_visible()
                 assert page.evaluate("""() => ['.brand','.logo','#loading-status'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
                 expect(page.locator('#play')).to_be_hidden()
