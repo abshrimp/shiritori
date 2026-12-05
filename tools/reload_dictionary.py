@@ -59,7 +59,7 @@ def reload_release(data, archive=None, manifest=None):
                 db.execute('ATTACH DATABASE ? AS lex',(dictionary.as_uri()+'?mode=ro',))
                 with db:
                     token = prepare(db)
-                    db.execute('DROP TABLE IF EXISTS auto_priority')
+                    db.execute('DROP TABLE IF EXISTS main.auto_priority')
                 if db.execute('PRAGMA main.integrity_check').fetchone()[0] != 'ok':
                     raise ValueError('Invalid staged dictionary')
             with release.open('rb') as stream:
