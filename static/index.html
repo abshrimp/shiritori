@@ -25,12 +25,15 @@
 @media(min-width:701px){.mini.future{display:none}}@media(max-width:360px){.header{padding-left:18px;padding-right:18px}.vote-card{padding:18px 15px}.rank-title{font-size:18px}.rank{gap:9px}.rank-no{width:52px;height:52px}.mini{padding:8px 10px}.mini-chain{gap:8px}.count{font-size:20px}.yours{padding:4px 6px}}
 @media(prefers-reduced-motion:reduce){*,*::before{animation-duration:0s!important;transition-duration:0s!important}}
 
-/* Cursor roles: static UI, editable regions, and actionable controls.
-   Keep the whole region consistent, including icons, animated digits and disabled buttons. */
-dialog,dialog::backdrop{cursor:default}
+/* Inherit the cursor from the whole interaction region, not individual glyphs.
+   Native controls have explicit roles to avoid browser-default cursor changes. */
+html,body,dialog,dialog::backdrop{cursor:default}
+.app *,.app *::before,.app *::after,dialog *,dialog *::before,dialog *::after{cursor:inherit}
 .search,.archive-search,.field-label,input[type="text"],input[type="search"],.legal-content,.announcement-content{cursor:text}
-button,button *,a[href],a[href] *{cursor:pointer}
-/* History connectors are decorative, not part of the clickable word. */
+.status-switch,button,a[href]{cursor:pointer}
+button *,a[href] *{cursor:inherit}
+button svg,a[href] svg,.field-label svg,.archive-search svg{pointer-events:none}
+/* Decorative connectors must never extend the hit area of a linked word. */
 .word::after,.mini::before,.mini::after,.next-placeholder::before{pointer-events:none}
 
 /* Rounded, bold lettering matching the reference. */
