@@ -49,8 +49,8 @@ class Priority(unittest.TestCase):
             self.assertEqual(priority(tags),expected)
     def test_exact_weighted_draw_and_cycle(self):
         self.enrich();self.start()
-        for ticket,expected in [(0,'j:1'),(99_999_999,'j:1'),(100_000_000,'j:2'),(100_000_099,'j:2')]:
-            result,draw=self.choose(ticket);self.assertEqual(result['id'],expected);self.assertEqual(draw.call_args_list,[call(100_000_100),call(1)])
+        for ticket,expected in [(0,'j:1'),(9_999,'j:1'),(10_000,'j:2'),(10_009,'j:2')]:
+            result,draw=self.choose(ticket);self.assertEqual(result['id'],expected);self.assertEqual(draw.call_args_list,[call(10_010),call(1)])
         # Exhaust JMdict in this cycle before moving to Nico.
         self.g.db.execute("INSERT INTO usage VALUES('j:1',1),('j:2',1)")
         self.g.pool_cache.clear()
@@ -62,18 +62,18 @@ class Priority(unittest.TestCase):
         # All eligible entries now have usage=1. Same current letter permits cycle 2.
         self.g.pool_cache.clear()
         self.assertEqual(self.g.state('a')['cycle'],2)
-        result,draw=self.choose();self.assertEqual(result['id'],'j:1');self.assertEqual(draw.call_args_list,[call(100_000_100),call(1)])
+        result,draw=self.choose();self.assertEqual(result['id'],'j:1');self.assertEqual(draw.call_args_list,[call(10_010),call(1)])
     def test_many_rare_words_do_not_outweigh_common_tier(self):
         self.enrich()
         with closing(sqlite3.connect(self.lex)) as db,db:
             db.executemany('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',[row(f'j:{i}',f'し{i}し','しし') for i in range(3,1003)])
         self.start()
-        result,draw=self.choose(99_999_999)
+        result,draw=self.choose(9_999)
         self.assertEqual(result['id'],'j:1')
-        self.assertEqual(draw.call_args_list,[call(100_000_101),call(1)])
-        result,draw=self.choose(100_000_100,999)
+        self.assertEqual(draw.call_args_list,[call(10_011),call(1)])
+        result,draw=self.choose(10_010,999)
         self.assertEqual(result['id'],'j:999')
-        self.assertEqual(draw.call_args_list,[call(100_000_101),call(1000)])
+        self.assertEqual(draw.call_args_list,[call(10_011),call(1000)])
     def test_old_schema_then_boundary_activation_and_nico_refresh(self):
         self.start()
         result,draw=self.choose();self.assertEqual(result['jmdict'],1);draw.assert_not_called()
@@ -82,7 +82,7 @@ class Priority(unittest.TestCase):
         self.assertFalse(has_priority(self.g.db,'lex'))
         self.g.apply_pending()
         self.assertTrue(has_priority(self.g.db,'lex'))
-        result,draw=self.choose(100_000_000);self.assertEqual(result['id'],'j:2');self.assertEqual(draw.call_args_list,[call(100_000_100),call(1)])
+        result,draw=self.choose(10_000);self.assertEqual(result['id'],'j:2');self.assertEqual(draw.call_args_list,[call(10_010),call(1)])
         refresh(self.lex,pending,{('しお','しお'),('しんし','しんし')},min_count=1)
         with closing(sqlite3.connect(pending)) as db:
             self.assertEqual(dict(db.execute('SELECT id,weight FROM auto_priority')),{'j:1':100,'j:2':10})
@@ -91,7 +91,7 @@ class Priority(unittest.TestCase):
         self.enrich();self.start()
         self.g.db.execute("INSERT INTO blocked_words VALUES('j:1')")
         self.g.pool_cache.clear()
-        result,draw=self.choose();self.assertEqual(result['id'],'j:2');self.assertEqual(draw.call_args_list,[call(100),call(1)])
+        result,draw=self.choose();self.assertEqual(result['id'],'j:2');self.assertEqual(draw.call_args_list,[call(10),call(1)])
         self.g.vote('a',1,self.rows[2][0]);self.close_phase()
         result=self.g.state('a')['result']
         self.assertFalse(result['auto']);self.assertEqual(result['ranks'][0]['w']['id'],self.rows[2][0])
