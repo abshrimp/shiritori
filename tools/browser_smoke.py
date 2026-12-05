@@ -91,6 +91,7 @@ def run(engine,executable=None):
                         return {mobile,styles:nodes.map(el=>[getComputedStyle(el).overscrollBehaviorX,getComputedStyle(el).overscrollBehaviorY])};
                     }""")
                     if overscroll['mobile']:assert all(pair==['none','none'] for pair in overscroll['styles']),(width,overscroll)
+                    assert page.locator('.opening-suffix').evaluate('(el)=>getComputedStyle(el).display')==('none' if width<=700 else 'inline')
                     if width<=700:expect(page.locator('#theme-toggle')).to_be_hidden()
                     else:expect(page.locator('#theme-toggle')).to_be_visible()
                     for selector in (('#share-link',) if width<=700 else ('#theme-toggle','#share-link')):
