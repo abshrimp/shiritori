@@ -18,6 +18,20 @@ class LegalDocuments(unittest.TestCase):
                 for raw in (privacy,terms,home):self.assertIn('2026年12月5日'.encode(),raw);self.assertNotIn('暫定文面'.encode(),raw)
                 self.assertEqual(b'data-analytics-choice' in privacy,bool(ga));self.assertNotIn(b'googletagmanager.com',terms)
                 for script in re.findall(rb'<script>(.*?)</script>',privacy,re.S):self.assertIn(script,re.findall(rb'<script>(.*?)</script>',home,re.S))
+    def test_simplified_footer_and_credits_location(self):
+        with patch.dict(os.environ,{'GA_MEASUREMENT_ID':'G-TEST123456'},clear=True):
+            seo=SEO(SimpleNamespace(origin='https://example.org',dev=False))
+            home,_=configure_analytics(seo.render((ROOT/'static/index.html').read_bytes()))
+            footer=re.search(rb'<footer class="site-footer">(.*?)</footer>',home,re.S).group(1)
+            privacy=seo.resources(ROOT/'static')['/privacy'][0]
+            self.assertNotIn(b'/credits',footer)
+            self.assertNotIn('みんなで、ひとつのしりとり。30秒ごとに'.encode(),footer)
+            self.assertIn('<span class="logo" aria-hidden="true">し</span>'.encode(),home)
+            self.assertNotIn('サービス改善のため、アクセス解析にご協力ください。'.encode(),home)
+            self.assertIn(b'href="/credits"',privacy)
+            self.assertIn('拒否されるまで'.encode(),privacy)
+            self.assertIn(b'data-analytics-choice="denied"',privacy)
+            self.assertIn(b'data-analytics-choice="granted"',privacy)
     def test_invalid_date(self):
         for date in ('2026-02-30','20261205','<script>'):
             with patch.dict(os.environ,{'LEGAL_EFFECTIVE_DATE':date},clear=True):
