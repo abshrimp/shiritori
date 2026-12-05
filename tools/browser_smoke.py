@@ -413,7 +413,8 @@ def run(engine,executable=None):
                 expect(vote_auth.locator('#submit-label')).to_contain_text('投票済み',timeout=10000)
                 assert vote_requests and vote_requests[0]['token']=='test-vote-token'
                 expect(challenge).to_be_hidden()
-                vote_auth_push({**initial,'round':202,'attempt':202,'turnstileSiteKey':'test','serverTime':t+100,'deadline':t+120000})
+                t=int(time.time()*1000)+100
+                vote_auth_push({**initial,'round':202,'attempt':202,'turnstileSiteKey':'test','serverTime':t,'deadline':t+120000})
                 expect(challenge.get_by_role('button')).to_be_visible()
                 vote_auth.close()
                 # Re-authentication while the game is visible must use only the inline status.
