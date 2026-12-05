@@ -43,8 +43,12 @@ def initialize(db):
 
 def base_match(db, word, reading):
     # Use the existing (initial,reading) index rather than scanning the lexicon.
-    return db.execute("SELECT id FROM words WHERE initial=? AND reading=? AND word=? AND id NOT LIKE 'c:%' LIMIT 1",
-                      (reading[0],reading,word)).fetchone()
+    for ident,spelling,jmdict,nico,aliases in db.execute(
+        "SELECT id,word,jmdict,nico,aliases FROM words WHERE initial=? AND reading=? AND id NOT LIKE 'c:%'",
+        (reading[0],reading)):
+        if spelling==word or (ident.startswith('n:') and nico==word) or (jmdict and word in json.loads(aliases)):
+            return ident
+    return None
 
 
 def reconcile(db):
