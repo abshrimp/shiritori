@@ -104,12 +104,65 @@ def run(engine,executable=None):
                 expect(notice).to_be_visible()
                 page.keyboard.press('Escape');expect(notice).to_be_hidden()
                 announce('')
-                page.locator('#query').fill('しし');page.locator('.search-btn').click();expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
-                page.locator('#submit').click();expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
+                page.emulate_media(reduced_motion='no-preference')
+                def hold_request(pattern,action):
+                    held=[]
+                    handler=lambda route:held.append(route)
+                    page.route(pattern,handler)
+                    with page.expect_request(pattern,timeout=5000):action()
+                    for _ in range(80):
+                        if held:break
+                        page.wait_for_timeout(25)
+                    assert len(held)==1,(pattern,len(held))
+                    return lambda:(held[0].continue_(),page.unroute(pattern,handler))
+                page.locator('#query').fill('しし')
+                release=hold_request('**/api/search?*',lambda:page.locator('.search-btn').click())
+                expect(page.locator('#options')).to_have_attribute('aria-busy','true')
+                expect(page.locator('.candidate-loading')).to_be_visible()
+                expect(page.locator('.search-btn')).to_be_disabled()
+                expect(page.locator('#submit')).to_be_disabled()
+                assert page.locator('.candidate-loading').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
+                release()
+                expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
+                expect(page.locator('#options')).to_have_attribute('aria-busy','false')
+                expect(page.locator('.candidate-loading')).to_have_count(0)
+                release=hold_request('**/api/vote',lambda:page.locator('#submit').click())
+                expect(page.locator('#submit')).to_have_attribute('aria-busy','true')
+                expect(page.locator('#submit-label')).to_contain_text('送信中')
+                expect(page.locator('#submit')).to_be_disabled()
+                expect(page.locator('#query')).to_be_disabled()
+                release()
+                expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
+                expect(page.locator('#submit')).to_have_attribute('aria-busy','false')
                 second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled();expect(second.locator('#announcement-dialog')).to_be_hidden()
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
+                release=hold_request('**/api/history?*',lambda:page.locator('#history-trigger').click())
+                expect(page.locator('#archive-count')).to_contain_text('履歴を読み込み中')
+                expect(page.locator('#archive-list')).to_have_attribute('aria-busy','true')
+                assert page.locator('#archive-count').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
+                release()
+                expect(page.locator('#archive-list')).to_have_attribute('aria-busy','false')
+                expect(page.locator('#archive-count')).not_to_contain_text('読み込み中')
+                page.keyboard.press('Escape');expect(page.locator('#history-dialog')).to_be_hidden()
                 page.goto(base+'/privacy');assert 'プライバシーポリシー' in page.title();assert not errors,errors
+                # Exercise connection verification with a mocked widget, never an external challenge.
+                auth=context.new_page()
+                state_requests=[]
+                def require_admission(route):
+                    state_requests.append(1)
+                    if len(state_requests)==1:route.fulfill(json={'admissionRequired':True,'turnstileSiteKey':'test'})
+                    else:route.continue_()
+                auth.route('**/api/state',require_admission)
+                auth.route('**/api/admit',lambda route:route.fulfill(json={'ok':True}))
+                auth.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',lambda route:route.fulfill(content_type='application/javascript',body="window.turnstile={ready(cb){cb()},render(el,o){window.finishMockAdmission=()=>o.callback('test-token');return 1},remove(){}};"))
+                auth.goto(base+'/',wait_until='domcontentloaded')
+                expect(auth.locator('#loading-status')).to_contain_text('Cloudflare 認証中',timeout=10000)
+                expect(auth.locator('#initial-loading')).to_be_visible()
+                auth.wait_for_function("typeof window.finishMockAdmission==='function'")
+                auth.evaluate("window.finishMockAdmission()")
+                expect(auth.locator('#initial-loading')).to_be_hidden(timeout=10000)
+                auth.close()
                 print(engine.name,'browser flow passed',flush=True)
             finally:
                 try:
