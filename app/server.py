@@ -1,6 +1,7 @@
 import os, sqlite3, time, threading, secrets, json, re, pathlib, logging, urllib.parse, sys
 from app.import_dictionary import norm
 from app.priority_dictionary import has_priority
+from app.release_activation import generation, state_generation, synchronize, fsync_directory
 from app.security import Security, digest
 import hmac
 from contextlib import closing
@@ -64,6 +65,8 @@ class Game:
         initialize_round_archive(self.db)
         initialize_operations(self.db)
         migrate(self.db)
+        # Recover a release rename that survived a crash before the state transaction.
+        synchronize(self.db)
         self.last_cleanup=0
         self.db.execute("PRAGMA secure_delete=ON")
         self.control_revision=-1
@@ -207,22 +210,44 @@ class Game:
         from app.instance_lock import acquire
         try: lock=acquire(self.dictionary.with_name(self.dictionary.name+'.update.lock'))
         except RuntimeError:return
+        backup_lock=None;swapped=False
+        old_generation=state_generation(self.db);candidate_generation=old_generation
         try:
             if not pending.exists():return
-            # No active votes from the previous round remain. Keep a rollback copy by hard link.
+            # Avoid a paired backup spanning the release's state migration.
+            try:backup_lock=acquire(self.state_path.parent/'backup-operation.lock')
+            except RuntimeError:return
+            if self.db.execute('SELECT 1 FROM votes LIMIT 1').fetchone():return
+            with closing(sqlite3.connect(pending.as_uri()+'?mode=ro',uri=True)) as candidate:
+                candidate.execute('PRAGMA trusted_schema=OFF')
+                candidate_generation,parent=generation(candidate)
+                if candidate_generation!=old_generation and (not candidate_generation or parent!=old_generation):
+                    raise RuntimeError('Incompatible pending dictionary generation')
+                candidate.execute('SELECT 1 FROM words LIMIT 1').fetchone()
+            if candidate_generation!=old_generation:
+                self.dictionary.with_name(self.dictionary.name+'.nico-date').unlink(missing_ok=True)
             backup.unlink(missing_ok=True);os.link(self.dictionary,backup)
             self.db.execute('DETACH DATABASE lex')
-            pending.replace(self.dictionary)
+            pending.replace(self.dictionary);swapped=True
+            fsync_directory(self.dictionary.parent)
             self.db.execute('ATTACH DATABASE ? AS lex',(self.dictionary.as_uri()+'?mode=ro',))
             self.db.execute('SELECT 1 FROM lex.words LIMIT 1').fetchone()
+            synchronize(self.db)
+            self.pool_cache.clear()
             logging.info('Dictionary update activated at round boundary')
         except Exception:
             logging.exception('dictionary activation failed')
-            if backup.exists():
+            # State migration and its marker commit together. Never roll a
+            # committed release back to an older, incompatible generation.
+            if swapped and (candidate_generation==old_generation or state_generation(self.db)==old_generation):
                 if any(r[1]=='lex' for r in self.db.execute('PRAGMA database_list')):self.db.execute('DETACH DATABASE lex')
                 backup.replace(self.dictionary)
+                fsync_directory(self.dictionary.parent)
             if not any(r[1]=='lex' for r in self.db.execute('PRAGMA database_list')):self.db.execute('ATTACH DATABASE ? AS lex',(self.dictionary.as_uri()+'?mode=ro',))
-        finally:os.close(lock)
+            if generation(self.db,'lex')[0]!=state_generation(self.db):raise RuntimeError('Dictionary activation requires recovery')
+        finally:
+            if backup_lock is not None:os.close(backup_lock)
+            os.close(lock)
     def state(self,client,ip=None):
         with self.lock:
             self.advance();s=self.s();t=now()
@@ -259,6 +284,8 @@ class Game:
             end=time.monotonic()+.075;db.set_progress_handler(lambda:int(time.monotonic()>=end),1000)
             try:
                 db.execute('BEGIN');s=db.execute('SELECT * FROM state').fetchone()
+                # A concurrent rename may leave this reader on the old inode.
+                if generation(db,'lex')[0]!=state_generation(db):raise QueryBudgetExceeded()
                 chars=[s['letter']]+([ALT[s['letter']]] if s['letter'] in ALT else [])
                 base=' FROM lex.words w LEFT JOIN usage u ON u.key=w.usage WHERE w.initial IN ('+','.join('?'*len(chars))+')'+ELIGIBLE
                 return self._search(db,s,q,attempt,base,chars,minimum)
