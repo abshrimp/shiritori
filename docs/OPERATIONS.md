@@ -7,17 +7,17 @@
 辞書資産の公開権限を確認後、辞書キットを展開し、次の固定タグに登録します。コードのリリースと辞書のタグは別です。
 
 ```sh
-unzip shiritori-audited-v3.zip -d shiritori-audited-v3
-cd shiritori-audited-v3
-shasum -a 256 -c dictionary-2026-12-05-audited-v3.sqlite3.gz.sha256
-gh release create dictionary-2026-12-05-audited-v3 \
-  dictionary-2026-12-05-audited-v3.sqlite3.gz \
-  dictionary-2026-12-05-audited-v3.sqlite3.gz.sha256 \
+unzip shiritori-audited-v3.1-final-candidate.zip -d shiritori-dictionary-v3.1
+cd shiritori-dictionary-v3.1
+shasum -a 256 -c dictionary-2026-12-06-audited-v3-1.sqlite3.gz.sha256
+gh release create dictionary-2026-12-06-audited-v3-1 \
+  dictionary-2026-12-06-audited-v3-1.sqlite3.gz \
+  dictionary-2026-12-06-audited-v3-1.sqlite3.gz.sha256 \
   nicoime-baseline.tsv.gz \
-  --repo abshrimp/shiritori --title 'Audited dictionary v3' --latest=false
+  --repo abshrimp/shiritori --title 'Audited dictionary v3.1' --latest=false
 ```
 
-固定ハッシュは `deploy/dictionary-release.json` に記録済みです。`.env`、`data/`、運用上の秘密情報はリポジトリに含めません。
+v3.1の配布時点の登録語数は264,821語（JMdict由来177,665語）です。固定ハッシュは `deploy/dictionary-release.json` に記録済みです。`.env`、`data/`、運用上の秘密情報はリポジトリに含めません。
 
 サーバー（既存ApacheやMinecraftは停止不要）:
 
@@ -288,7 +288,7 @@ python3 -m tools.build_audited_dictionary \
   ../dictionary-2026-12-05-quality.sqlite3.gz \
   ../shiritori-display-resolved.db ../shiritori-display-audit-resolved.csv \
   ../nicopedia_2024/header ../nicoime/nicoime_msime.txt ../shiritori-audited-v3 \
-  --tag dictionary-2026-12-05-audited-v3
+  --tag dictionary-2026-12-06-audited-v3-1
 ```
 
 ### 監査済み辞書キットの導入
@@ -302,6 +302,8 @@ cd /opt/shiritori
 sudo docker compose logs --since 10m shiritori
 sudo docker compose exec -T shiritori python tools/admin.py find-word でんじは
 ```
+
+辞書マニフェスト・文書・テストだけの更新で、稼働中のコンテナが現行の辞書移行機構に対応済みの場合は、`./tools/update.sh` の代わりに `git pull --ff-only` を実行できます。事前に運用ユーザーで `python3 tools/backup.py` を実行してください。
 
 `--stage-existing` は稼働データを残し、新しい辞書を次のラウンド境界で適用します。`find-word` に `電磁波` と `でんじは（ポケモン）` が表示されれば切替済みです。キットのマニフェストでファイルを検証し、初回比較の基準を `data/` に配置します。収集済みの審査DBがある場合は、その比較履歴を引き継ぎます。`.env` の `NICO_AUTO_UPDATE` は定期収集を使う場合に `1` にします。
 
