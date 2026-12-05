@@ -1,5 +1,5 @@
 """Scheduled launch, search, vote, duplicate tab and reveal in real browsers."""
-import argparse, datetime, os, pathlib, sqlite3, subprocess, sys, tempfile, time, urllib.request, socket
+import argparse, datetime, json, os, pathlib, sqlite3, subprocess, sys, tempfile, time, urllib.request, socket
 from contextlib import closing
 from playwright.sync_api import sync_playwright, expect
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -17,6 +17,7 @@ def run(engine,executable=None):
         env={**os.environ,'ALLOW_UNVERIFIED_VOTES':'1','SECURE_COOKIE':'0','NICO_AUTO_UPDATE':'0','HOST':'127.0.0.1','PORT':str(port),'STATE_DB':str(state),'DICTIONARY_DB':str(lex),'PUBLIC_ORIGIN':'','GAME_START_AT':iso,'ALLOWED_HOSTS':'','TRUSTED_PROXY_CIDRS':'','TURNSTILE_SITE_KEY':'','TURNSTILE_SECRET_KEY':''}
         with engine.launch(**({'executable_path':executable,'args':['--no-sandbox']} if executable else {})) as browser:
             proc=subprocess.Popen([sys.executable,'-m','app'],cwd=ROOT,env=env)
+            context=None
             try:
                 for _ in range(100):
                     try:
@@ -25,7 +26,19 @@ def run(engine,executable=None):
                 else:raise RuntimeError('Game startup failed')
                 message='お知らせのテスト\n<b>HTMLではなく文字列</b>'
                 def announce(value):
-                    subprocess.run([sys.executable,'tools/admin.py','--data',str(p),'announce',value],cwd=ROOT,env=env,check=True,capture_output=True)
+                    result=subprocess.run([sys.executable,'tools/admin.py','--data',str(p),'announce',value],cwd=ROOT,env=env,check=True,capture_output=True,text=True)
+                    revision=json.loads(result.stdout)['revision']
+                    # The CLI commits to SQLite; the scheduler publishes a cached snapshot asynchronously.
+                    last=None
+                    until=time.monotonic()+5
+                    while time.monotonic()<until:
+                        try:
+                            with urllib.request.urlopen(base+'/api/state',timeout=1) as response:
+                                last=json.load(response)
+                            if last.get('revision',-1)>=revision and last.get('announcement')==value:return
+                        except (OSError,ValueError):pass
+                        time.sleep(.3)
+                    raise AssertionError(f'Announcement revision {revision} not published: {last!r}')
                 announce(message)
                 context=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce')
                 context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(base+'/') else route.abort())
@@ -80,8 +93,14 @@ def run(engine,executable=None):
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
                 page.goto(base+'/privacy');assert 'プライバシーポリシー' in page.title();assert not errors,errors
-                context.close();print(engine.name,'browser flow passed',flush=True)
-            finally:proc.terminate();proc.wait(timeout=10)
+                print(engine.name,'browser flow passed',flush=True)
+            finally:
+                try:
+                    if context is not None:context.close()
+                finally:
+                    proc.terminate()
+                    try:proc.wait(timeout=15)
+                    except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--browser',choices=['chromium','firefox','webkit']);p.add_argument('--executable');args=p.parse_args()
     with sync_playwright() as pw:
