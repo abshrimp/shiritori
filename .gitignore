@@ -1,0 +1,23 @@
+/data/
+*.sqlite3
+*.sqlite3-*
+*.pending
+*.previous
+*.nico-date
+__pycache__/
+*.pyc
+.env
+*.gz
+*.zip
+
+.venv/
+
+/backups/
+*.building
+
+# Locally managed tunnel credentials/config (keep outside this repository)
+/cloudflared.yml
+/cloudflared.yaml
+/deploy/cloudflared.yml
+/deploy/cloudflared.yaml
+/deploy/*-credentials.json

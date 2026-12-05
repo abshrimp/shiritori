@@ -1,0 +1,17 @@
+data
+.git
+__pycache__
+tests
+*.zip
+*.sqlite3
+
+.venv
+!tools/backup.py
+.env
+.github
+.gitignore
+.env.*
+docs
+README.md
+SECURITY.md
+deploy

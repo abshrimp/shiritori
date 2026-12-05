@@ -1,0 +1,16 @@
+[Unit]
+Description=Shiritori encrypted remote backup
+After=docker.service network-online.target
+Requires=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/shiritori
+EnvironmentFile=/etc/shiritori/offsite.env
+ExecStart=/opt/shiritori/tools/offsite-backup.sh
+TimeoutStartSec=2h
+Nice=10
+StateDirectory=shiritori-offsite
+StateDirectoryMode=0755
+ExecStopPost=/usr/bin/python3 /opt/shiritori/tools/offsite_status.py
+NoNewPrivileges=yes
+PrivateTmp=yes

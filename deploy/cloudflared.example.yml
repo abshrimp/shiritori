@@ -1,0 +1,8 @@
+# Example ONLY. Replace hostname, tunnel ID and credentials-file path.
+# Keep the actual credential JSON outside the Git repository.
+tunnel: YOUR-TUNNEL-UUID
+credentials-file: /etc/cloudflared/YOUR-TUNNEL-UUID.json
+ingress:
+  - hostname: shiritori.example.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404

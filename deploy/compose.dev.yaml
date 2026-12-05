@@ -1,0 +1,19 @@
+# Local-only development: no Cloudflare, no public listener, no authentication.
+# docker compose -f compose.yaml -f deploy/compose.dev.yaml up --build shiritori
+services:
+  shiritori:
+    ports:
+      - "127.0.0.1:8001:8000"
+    environment:
+      DEPLOYMENT_MODE: "development"
+      ALLOW_UNVERIFIED_VOTES: "1"
+      SECURE_COOKIE: "0"
+      TURNSTILE_SITE_KEY: ""
+      TURNSTILE_SECRET_KEY: ""
+      TURNSTILE_HOSTNAME: ""
+      PUBLIC_ORIGIN: ""
+      SEO_INDEXABLE: "0"
+      GOOGLE_SITE_VERIFICATION: ""
+      ALLOWED_HOSTS: ""
+      TRUSTED_PROXY_CIDRS: ""
+      NICO_AUTO_UPDATE: "0"

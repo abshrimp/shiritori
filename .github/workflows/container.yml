@@ -1,0 +1,60 @@
+name: Container and browser checks
+on:
+  push:
+  pull_request:
+  workflow_call:
+  schedule:
+    - cron: '43 20 * * 1'
+permissions:
+  contents: read
+jobs:
+  container:
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose config --quiet
+      - run: docker build --pull --no-cache -t shiritori-ci .
+      - name: Compose integration (synthetic dictionary, test-only auth bypass)
+        run: |
+          python3 tools/ci_fixture.py
+          printf 'APP_UID=%s\nAPP_GID=%s\nDEPLOYMENT_MODE=development\nALLOW_UNVERIFIED_VOTES=1\nSECURE_COOKIE=0\nPUBLIC_ORIGIN=\nNICO_AUTO_UPDATE=0\nAUTO_BACKUP=0\n' "$(id -u)" "$(id -g)" > .env
+          docker compose build --pull
+          docker compose up -d --no-build --wait --wait-timeout 90
+          curl --fail -H 'CF-Connecting-IP: 192.0.2.5' http://127.0.0.1:8000/healthz
+          curl --fail -H 'CF-Connecting-IP: 192.0.2.5' http://127.0.0.1:8000/ > /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'CF-Connecting-IP: 192.0.2.5' http://127.0.0.1:8000/api/health)" = 404
+          docker compose exec -T shiritori python tools/admin.py doctor
+      - if: always()
+        run: docker compose logs --tail=50; docker compose down
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # verified upstream commit (post v0.36.0 examples update)
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          skip-dirs: data
+          exit-code: '1'
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # verified upstream commit (post v0.36.0 examples update)
+        with:
+          image-ref: shiritori-ci
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt -c requirements.lock playwright
+      - run: python -m playwright install --with-deps chromium firefox webkit
+      - run: python tools/browser_smoke.py

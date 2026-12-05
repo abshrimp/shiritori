@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily encrypted Shiritori backup (JST)
+[Timer]
+OnCalendar=*-*-* 04:30:00 Asia/Tokyo
+Persistent=true
+RandomizedDelaySec=60
+[Install]
+WantedBy=timers.target

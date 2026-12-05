@@ -1,0 +1,13 @@
+# Python 3.12 runtime version constraints. Validate on both Linux architectures in CI.
+# Wheel hashes are not yet verified; see docs/OPERATIONS.md.
+aiohttp==3.14.5
+brotli==1.2.1
+aiohappyeyeballs==2.6.2
+aiosignal==1.4.0
+attrs==26.1.0
+frozenlist==1.8.0
+multidict==6.9.1
+propcache==0.5.2
+yarl==1.25.1
+idna==3.17
+typing-extensions==4.16.0

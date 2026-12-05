@@ -1,0 +1,56 @@
+name: Release container
+on:
+  push:
+    tags: ['v[0-9]*']
+permissions:
+  contents: read
+jobs:
+  tests:
+    uses: ./.github/workflows/security-ci.yml
+  integration:
+    uses: ./.github/workflows/container.yml
+  image:
+    needs: [tests, integration]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build native architecture and attest
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --pull --no-cache --platform "linux/$ARCH" --push --sbom=true --provenance=mode=max --tag "$image:sha-$GITHUB_SHA-$ARCH" .
+          docker logout ghcr.io
+  publish:
+    needs: image
+    permissions:
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish combined image only after both architectures succeed
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9][a-zA-Z0-9._-]*$ ]]
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --tag "$image:$GITHUB_REF_NAME" "$image:sha-$GITHUB_SHA-amd64" "$image:sha-$GITHUB_SHA-arm64"
+          docker buildx imagetools inspect "$image:$GITHUB_REF_NAME"
+          docker logout ghcr.io

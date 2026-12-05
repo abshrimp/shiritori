@@ -1,0 +1,47 @@
+"""Scheduled launch, search, vote, duplicate tab and reveal in real browsers."""
+import argparse, datetime, os, pathlib, sqlite3, subprocess, sys, tempfile, time, urllib.request, socket
+from contextlib import closing
+from playwright.sync_api import sync_playwright, expect
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'tests'))
+from test_game import SCHEMA,row
+
+def run(engine,executable=None):
+    with tempfile.TemporaryDirectory() as temp:
+        p=pathlib.Path(temp);lex=p/'lex.db';state=p/'state.db'
+        with closing(sqlite3.connect(lex)) as db,db:db.executescript(SCHEMA);db.execute('INSERT INTO words VALUES(?,?,?,?,?,?,?,?,?,?)',row('j:1','しし','しし'))
+        with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
+        base=f'http://127.0.0.1:{port}'
+        start=((int(time.time())+12-5+29)//30)*30+5
+        iso=datetime.datetime.fromtimestamp(start,datetime.timezone.utc).isoformat()
+        env={**os.environ,'ALLOW_UNVERIFIED_VOTES':'1','SECURE_COOKIE':'0','NICO_AUTO_UPDATE':'0','HOST':'127.0.0.1','PORT':str(port),'STATE_DB':str(state),'DICTIONARY_DB':str(lex),'PUBLIC_ORIGIN':'','GAME_START_AT':iso,'ALLOWED_HOSTS':'','TRUSTED_PROXY_CIDRS':'','TURNSTILE_SITE_KEY':'','TURNSTILE_SECRET_KEY':''}
+        with engine.launch(**({'executable_path':executable,'args':['--no-sandbox']} if executable else {})) as browser:
+            proc=subprocess.Popen([sys.executable,'-m','app'],cwd=ROOT,env=env)
+            try:
+                for _ in range(100):
+                    try:
+                        with urllib.request.urlopen(base+'/api/health',timeout=1):break
+                    except Exception:time.sleep(.1)
+                else:raise RuntimeError('Game startup failed')
+                context=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce')
+                context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(base+'/') else route.abort())
+                page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                page.goto(base+'/');expect(page.locator('#launch-wait')).to_be_visible(timeout=10000);assert page.title().startswith('全人類しりとり')
+                for width in (320,390,768,1280,2560):
+                    page.set_viewport_size({'width':width,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),width
+                page.set_viewport_size({'width':390,'height':844});page.locator('#theme-toggle').click()
+                expect(page.locator('#query')).to_be_enabled(timeout=55000)
+                context.set_offline(True);time.sleep(.5);context.set_offline(False)
+                page.reload();expect(page.locator('#query')).to_be_enabled(timeout=10000)
+                page.locator('#query').fill('しし');page.locator('.search-btn').click();expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
+                page.locator('#submit').click();expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
+                second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled()
+                expect(page.locator('#results')).to_be_visible(timeout=35000)
+                expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
+                page.goto(base+'/privacy');assert 'プライバシーポリシー' in page.title();assert not errors,errors
+                context.close();print(engine.name,'browser flow passed',flush=True)
+            finally:proc.terminate();proc.wait(timeout=10)
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('--browser',choices=['chromium','firefox','webkit']);p.add_argument('--executable');args=p.parse_args()
+    with sync_playwright() as pw:
+        for name in ([args.browser] if args.browser else ['chromium','firefox','webkit']):run(getattr(pw,name),args.executable)

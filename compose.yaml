@@ -1,0 +1,169 @@
+services:
+  shiritori:
+    build:
+      context: .
+      args:
+        PYTHON_IMAGE: "${PYTHON_IMAGE:-python:3.12-slim}"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    pids_limit: 128
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    networks:
+      origin:
+        ipv4_address: 172.30.79.3
+    mem_limit: "${APP_MEMORY_LIMIT:-1536m}"
+    cpus: "${APP_CPUS:-2.0}"
+    expose: ["8000"]
+    volumes:
+      - ./data:/app/data
+    environment:
+      HOST: "0.0.0.0"
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-}"
+      MAX_HTTP_INFLIGHT: "${MAX_HTTP_INFLIGHT:-512}"
+      MAX_HISTORY_QUEUE: "${MAX_HISTORY_QUEUE:-8}"
+      MAX_DB_READ_QUEUE: "${MAX_DB_READ_QUEUE:-64}"
+      MAX_VOTE_INFLIGHT: "${MAX_VOTE_INFLIGHT:-256}"
+      SEARCH_BURST: "${SEARCH_BURST:-1500}"
+      SEARCH_RPS: "${SEARCH_RPS:-1000}"
+      HISTORY_BURST: "${HISTORY_BURST:-40}"
+      HISTORY_RPS: "${HISTORY_RPS:-20}"
+      VOTE_BURST: "${VOTE_BURST:-1000}"
+      VOTE_RPS: "${VOTE_RPS:-500}"
+      SSE_CONNECT_BURST: "${SSE_CONNECT_BURST:-1000}"
+      SSE_CONNECT_RPS: "${SSE_CONNECT_RPS:-500}"
+      STATE_BURST: "${STATE_BURST:-1500}"
+      STATE_RPS: "${STATE_RPS:-1000}"
+      GA_MEASUREMENT_ID: "${GA_MEASUREMENT_ID:-}"
+      TURNSTILE_SITE_KEY: "${TURNSTILE_SITE_KEY:-}"
+      TURNSTILE_SECRET_KEY: "${TURNSTILE_SECRET_KEY:-}"
+      TURNSTILE_HOSTNAME: "${TURNSTILE_HOSTNAME:-}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      GAME_START_AT: "${GAME_START_AT:-}"
+      LEGAL_EFFECTIVE_DATE: "${LEGAL_EFFECTIVE_DATE:-}"
+      SEO_INDEXABLE: "${SEO_INDEXABLE:-auto}"
+      GOOGLE_SITE_VERIFICATION: "${GOOGLE_SITE_VERIFICATION:-}"
+      DEPLOYMENT_MODE: "${DEPLOYMENT_MODE:-production}"
+      ALLOW_UNVERIFIED_VOTES: "${ALLOW_UNVERIFIED_VOTES:-0}"
+      TRUSTED_PROXY_CIDRS: "172.30.79.2/32"
+      IPV6_VOTE_PREFIX: "${IPV6_VOTE_PREFIX:-64}"
+      SECURE_COOKIE: "${SECURE_COOKIE:-1}"
+      NICO_AUTO_UPDATE: "0"
+      SEARCH_WORKERS: "${SEARCH_WORKERS:-4}"
+      MAX_ADMIT_INFLIGHT: "${MAX_ADMIT_INFLIGHT:-64}"
+      MAX_STREAMS_PER_CLIENT: "${MAX_STREAMS_PER_CLIENT:-4}"
+      STREAM_TTL: "${STREAM_TTL:-900}"
+      MIN_FREE_MIB: "${MIN_FREE_MIB:-256}"
+      ADMIT_RPS: "${ADMIT_RPS:-80}"
+      ADMIT_BURST: "${ADMIT_BURST:-160}"
+      MAX_TURNSTILE_INFLIGHT: "${MAX_TURNSTILE_INFLIGHT:-128}"
+      MAX_STREAMS: "${MAX_STREAMS:-10000}"
+      MAX_STREAMS_PER_IP: "${MAX_STREAMS_PER_IP:-16}"
+      RATE_BUCKET_LIMIT: "${RATE_BUCKET_LIMIT:-200000}"
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  edge:
+    image: "${NGINX_IMAGE:-nginx:stable-alpine}"
+    restart: unless-stopped
+    depends_on:
+      shiritori:
+        condition: service_healthy
+    networks:
+      origin:
+        ipv4_address: 172.30.79.2
+    ports:
+      - "127.0.0.1:${EDGE_PORT:-8000}:8080"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=32m,mode=1777
+      - /var/run:size=1m,mode=1777
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    user: "101:101"
+    mem_limit: 256m
+    pids_limit: 32
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  dictionary-updater:
+    build:
+      context: .
+      args:
+        PYTHON_IMAGE: "${PYTHON_IMAGE:-python:3.12-slim}"
+    restart: unless-stopped
+    init: true
+    command: ["python", "tools/maintenance.py", "dictionary"]
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: "${UPDATE_CPUS:-0.5}"
+    mem_limit: "${UPDATE_MEMORY_LIMIT:-1536m}"
+    pids_limit: 32
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    volumes: ["./data:/app/data"]
+    networks: [maintenance]
+    environment:
+      NICO_AUTO_UPDATE: "${NICO_AUTO_UPDATE:-1}"
+      MIN_FREE_MIB: "${MIN_FREE_MIB:-256}"
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  backup:
+    build:
+      context: .
+      args:
+        PYTHON_IMAGE: "${PYTHON_IMAGE:-python:3.12-slim}"
+    restart: unless-stopped
+    init: true
+    command: ["python", "tools/maintenance.py", "backup"]
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: "${BACKUP_CPUS:-0.25}"
+    mem_limit: 256m
+    pids_limit: 32
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    volumes: ["./data:/app/data"]
+    network_mode: none
+    environment:
+      AUTO_BACKUP: "${AUTO_BACKUP:-1}"
+      BACKUP_KEEP: "${BACKUP_KEEP:-7}"
+      BACKUP_KEEP_DAYS: "${BACKUP_KEEP_DAYS:-0}"
+      BACKUP_COMPRESS: "${BACKUP_COMPRESS:-1}"
+      MIN_FREE_MIB: "${MIN_FREE_MIB:-256}"
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+networks:
+  origin:
+    ipam:
+      config:
+        - subnet: 172.30.79.0/28
+          gateway: 172.30.79.1
+  maintenance: {}

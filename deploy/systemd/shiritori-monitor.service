@@ -1,0 +1,19 @@
+[Unit]
+Description=Shiritori health and alert check
+After=network-online.target
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/shiritori
+EnvironmentFile=/opt/shiritori/.env
+EnvironmentFile=-/etc/shiritori/monitor.env
+ExecStart=/usr/bin/python3 tools/monitor.py
+TimeoutStartSec=45
+StateDirectory=shiritori-monitor
+StateDirectoryMode=0700
+Environment=MONITOR_STATE_FILE=/var/lib/shiritori-monitor/monitor.json
+NoNewPrivileges=yes
+PrivateTmp=yes
+SuccessExitStatus=1
+ProtectSystem=strict
+ProtectHome=read-only
+ReadOnlyPaths=/opt/shiritori

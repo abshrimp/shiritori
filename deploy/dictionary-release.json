@@ -1,0 +1,11 @@
+{
+  "tag": "dictionary-2026-12-04",
+  "asset": "dictionary-2026-12-04.sqlite3.gz",
+  "url": "https://github.com/abshrimp/shiritori/releases/download/dictionary-2026-12-04/dictionary-2026-12-04.sqlite3.gz",
+  "compressed_size": 34051861,
+  "compressed_sha256": "7e3673a54a8e751c8330539507c4c45e9eb520d3445e4d8cd5a93dae9ab28c51",
+  "sqlite_size": 128270336,
+  "sqlite_sha256": "a35562e22fea9f54e15283ce9d589a9912bedf432ee6b8866456cc468208a6fc",
+  "entries": 395724,
+  "jmdict_entries": 171285
+}

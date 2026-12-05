@@ -1,0 +1,39 @@
+name: External uptime check
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * *'
+permissions: {}
+concurrency:
+  group: external-uptime
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: ${{ vars.MONITOR_PUBLIC_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe public game health
+        env:
+          URL: ${{ vars.MONITOR_PUBLIC_URL }}
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --fail --silent --show-error --max-time 15 --retry 2 -H 'Cache-Control: no-cache' "${URL%/}/healthz" | python3 -c 'import json,sys; assert json.load(sys.stdin)=={"ok": True}'
+      - name: Send Discord alert on external failure
+        if: failure()
+        env:
+          WEBHOOK: ${{ secrets.MONITOR_DISCORD_WEBHOOK }}
+        run: |
+          python3 - <<'PY'
+          import datetime,json,os,urllib.request,urllib.parse
+          url=os.environ.get('WEBHOOK','')
+          if not url:raise SystemExit('Discord secret is not configured')
+          u=urllib.parse.urlsplit(url)
+          if u.scheme!='https' or u.hostname not in ('discord.com','discordapp.com') or u.username or u.password or not u.path.startswith('/api/webhooks/') or u.port not in (None,443):raise SystemExit('Invalid Discord URL')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):return None
+          body={'embeds':[{'title':'全人類しりとり｜外部監視で障害を検知','description':'公開ヘルスチェックに失敗しました。サーバー・Tunnel・Cloudflareの状態を確認してください。','color':15158332,'timestamp':datetime.datetime.now(datetime.timezone.utc).isoformat()}],'allowed_mentions':{'parse':[]}}
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(urllib.request.Request(url,data=json.dumps(body).encode(),headers={'Content-Type':'application/json'}),timeout=15):pass
+          except Exception:raise SystemExit('Discord delivery failed') from None
+          PY

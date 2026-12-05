@@ -1,0 +1,8 @@
+# docker compose -f compose.yaml -f deploy/compose.image.yaml up -d --no-build
+services:
+  shiritori:
+    image: ${SHIRITORI_IMAGE:?Set a released GHCR image tag or digest}
+  dictionary-updater:
+    image: ${SHIRITORI_IMAGE:?Set a released GHCR image tag or digest}
+  backup:
+    image: ${SHIRITORI_IMAGE:?Set a released GHCR image tag or digest}
