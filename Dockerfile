@@ -9,7 +9,9 @@ COPY requirements.txt requirements.lock ./
 RUN pip install --no-cache-dir -r requirements.txt -c requirements.lock && pip check
 COPY app ./app
 COPY static ./static
-COPY tools/backup.py tools/maintenance.py tools/admin.py tools/restore.py tools/monitor.py /app/tools/
+COPY tools/backup.py tools/maintenance.py tools/admin.py tools/restore.py tools/monitor.py tools/reload_dictionary.py tools/setup_dictionary.py /app/tools/
+COPY deploy/dictionary-release.json /app/deploy/dictionary-release.json
+RUN python tools/admin.py --help > /dev/null
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 1000:1000
 EXPOSE 8000
