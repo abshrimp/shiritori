@@ -180,14 +180,17 @@ def run(engine,executable=None):
                 assert page.locator('.search-btn').evaluate("(el)=>getComputedStyle(el,'::after').cursor")=='pointer'
                 assert page.locator('.candidate-loading').evaluate('(el)=>getComputedStyle(el).cursor')=='default'
                 assert page.locator('.candidate-loading').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
+                page.wait_for_function("getComputedStyle(document.querySelector('.search-btn svg')).opacity==='0' && getComputedStyle(document.querySelector('.search-btn'),'::after').opacity==='1'")
                 release()
                 expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
                 assert page.evaluate("""() => [...document.querySelectorAll('button,button *')].every(el=>getComputedStyle(el).cursor==='pointer')""")
                 expect(page.locator('#options')).to_have_attribute('aria-busy','false')
                 expect(page.locator('.candidate-loading')).to_have_count(0)
+                page.wait_for_function("getComputedStyle(document.querySelector('.search-btn svg')).opacity==='1' && getComputedStyle(document.querySelector('.search-btn'),'::after').opacity==='0'")
                 release=hold_request('**/api/vote',lambda:page.locator('#submit').click())
                 expect(page.locator('#submit')).to_have_attribute('aria-busy','true')
-                expect(page.locator('#submit-label')).to_be_hidden()
+                page.wait_for_function("getComputedStyle(document.querySelector('#submit-label')).opacity==='0'")
+                assert page.locator('#submit-label').evaluate("(el)=>getComputedStyle(el).display")!='none'
                 expect(page.locator('#submit')).to_have_attribute('aria-label','投票を送信中…')
                 assert page.locator('#submit').evaluate("el=>getComputedStyle(el,'::before').display")=='block'
                 expect(page.locator('#submit')).to_be_disabled()
@@ -196,6 +199,7 @@ def run(engine,executable=None):
                 expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
                 expect(page.locator('#submit-label')).to_be_visible()
                 expect(page.locator('#submit')).to_have_attribute('aria-busy','false')
+                page.wait_for_function("getComputedStyle(document.querySelector('#submit-label')).opacity==='1' && getComputedStyle(document.querySelector('#submit'),'::before').opacity==='0'")
                 second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled();expect(second.locator('#announcement-dialog')).to_be_hidden()
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
@@ -224,6 +228,36 @@ def run(engine,executable=None):
                 };""")
                 clock=int(time.time()*1000)
                 initial={'revision':0,'maintenance':False,'announcement':'','cycle':1,'round':201,'attempt':201,'letter':'し','phase':'vote','deadline':clock+120000,'serverTime':clock,'voteMs':25000,'resultMs':5000,'participants':1,'voted':None,'personal':None,'ipBlocked':False,'result':None,'history':[],'turnstileSiteKey':''}
+                # Check real layout resizing with multiple results, including reduced motion.
+                motion_page=context.new_page()
+                motion_page.add_init_script("""window.EventSource=class extends EventTarget {
+                    constructor(){super();}
+                    close(){}
+                };
+                window.candidateMotions=[];
+                const animate=Element.prototype.animate;
+                Element.prototype.animate=function(frames,options){
+                    if(this.id==='options')window.candidateMotions.push(frames.map(frame=>parseFloat(frame.height)));
+                    return animate.call(this,frames,options);
+                };""")
+                motion_page.route('**/api/state',lambda route:route.fulfill(json={**initial,'serverTime':int(time.time()*1000),'deadline':int(time.time()*1000)+120000}))
+                motion_page.route('**/api/search?*',lambda route:route.fulfill(json={'options':[{'id':'j:'+str(i),'word':word,'reading':word} for i,word in enumerate(['しし','しま','しろ','しお'],1)],'message':''}))
+                motion_page.emulate_media(reduced_motion='no-preference')
+                motion_page.goto(base+'/')
+                expect(motion_page.locator('#query')).to_be_enabled(timeout=10000)
+                motion_page.locator('#query').fill('し')
+                motion_page.locator('.search-btn').click()
+                expect(motion_page.locator('#options [role=radio]')).to_have_count(4)
+                motion_page.wait_for_function("!document.querySelector('#options').classList.contains('is-resizing')")
+                heights=motion_page.evaluate("() => window.candidateMotions")
+                assert any(end-start>100 for start,end in heights),heights
+                motion_page.emulate_media(reduced_motion='reduce')
+                motion_page.evaluate("() => {window.candidateMotions=[]}")
+                motion_page.locator('#query').fill('しし')
+                motion_page.locator('.search-btn').click()
+                expect(motion_page.locator('#options [role=radio]')).to_have_count(4)
+                assert motion_page.evaluate("() => window.candidateMotions")==[]
+                motion_page.close()
                 latest=[200]
                 def archive_fixture(route):
                     from urllib.parse import parse_qs,urlsplit
