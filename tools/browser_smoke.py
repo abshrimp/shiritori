@@ -79,6 +79,12 @@ def run(engine,executable=None):
                 page.emulate_media(reduced_motion='reduce')
                 for width in (320,390,768,1280,2560):
                     page.set_viewport_size({'width':width,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),width
+                    overscroll=page.evaluate("""() => {
+                        const mobile=matchMedia('(max-width:700px), (pointer:coarse)').matches;
+                        const nodes=[document.documentElement,document.body,...document.querySelectorAll('.archive-scroll,.legal-content,.announcement-content')];
+                        return {mobile,styles:nodes.map(el=>[getComputedStyle(el).overscrollBehaviorX,getComputedStyle(el).overscrollBehaviorY])};
+                    }""")
+                    if overscroll['mobile']:assert all(pair==['none','none'] for pair in overscroll['styles']),(width,overscroll)
                     for selector in ('#theme-toggle','#share-link'):
                         box=page.locator(selector).bounding_box()
                         size=40 if width<=700 else 34
