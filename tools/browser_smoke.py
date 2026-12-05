@@ -49,7 +49,7 @@ def run(engine,executable=None):
                 with page.expect_request('**/api/state',timeout=10000):
                     page.goto(base+'/',wait_until='domcontentloaded')
                 expect(page.locator('#initial-loading')).to_be_visible()
-                assert page.evaluate("""() => ['.brand','.logo','#loading-status','#people','#people-count','#opening','.opening-unit'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
+                assert page.evaluate("""() => ['.brand','.logo','#loading-status'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
                 expect(page.locator('#play')).to_be_hidden()
                 expect(page.locator('#history-trigger')).to_be_disabled()
                 assert page.evaluate("""() => [...document.querySelectorAll('button,button *,a[href],a[href] *')].every(el=>getComputedStyle(el).cursor==='pointer')""")
@@ -87,7 +87,7 @@ def run(engine,executable=None):
                     page.set_viewport_size({'width':width,'height':844});assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),width
                     overscroll=page.evaluate("""() => {
                         const mobile=matchMedia('(max-width:700px), (pointer:coarse)').matches;
-                        const nodes=[document.documentElement,document.body,...document.querySelectorAll('.archive-scroll,.legal-content,.announcement-content')];
+                        const nodes=[document.documentElement,document.body,...document.querySelectorAll('.archive-scroll,.legal-content,.announcement-content,.stats-content')];
                         return {mobile,styles:nodes.map(el=>[getComputedStyle(el).overscrollBehaviorX,getComputedStyle(el).overscrollBehaviorY])};
                     }""")
                     if overscroll['mobile']:assert all(pair==['none','none'] for pair in overscroll['styles']),(width,overscroll)
@@ -120,7 +120,7 @@ def run(engine,executable=None):
                 expect(page.locator('meta[name="theme-color"]')).to_have_attribute('content','#101010')
                 expect(page.locator('#query')).to_be_enabled(timeout=55000)
                 assert page.evaluate("""() => ['.search','#query','#prefix','.field-label','.field-label svg','.archive-search','.archive-search svg','#archive-query'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='text')""")
-                assert page.evaluate("""() => ['.clock','.clock-ring','#progress','#letter','#seconds','.clock-label','#people-count','.notice','.next-placeholder'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
+                assert page.evaluate("""() => ['.clock','.clock-ring','#progress','#letter','#seconds','.clock-label','.notice','.next-placeholder'].every(sel=>getComputedStyle(document.querySelector(sel)).cursor==='default')""")
                 page.locator('#prefix').click()
                 expect(page.locator('#query')).to_be_focused()
                 assert page.locator('#history-trigger').bounding_box()['height']>=40
@@ -163,6 +163,12 @@ def run(engine,executable=None):
                     assert len(held)==1,(pattern,len(held))
                     return lambda:(held[0].continue_(),page.unroute(pattern,handler))
                 page.locator('#query').fill('しし')
+                page.locator('#people').click()
+                expect(page.locator('#stats-dialog')).to_be_visible()
+                expect(page.locator('#stat-votes')).to_have_text('0')
+                expect(page.locator('#stat-rate')).to_have_text('–')
+                page.locator('#stats-close').click()
+                expect(page.locator('#stats-dialog')).to_be_hidden()
                 release=hold_request('**/api/search?*',lambda:page.locator('.search-btn').click())
                 expect(page.locator('#options')).to_have_attribute('aria-busy','true')
                 expect(page.locator('.candidate-loading')).to_be_visible()
@@ -190,6 +196,15 @@ def run(engine,executable=None):
                 second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled();expect(second.locator('#announcement-dialog')).to_be_hidden()
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
+                page.locator('#opening').click()
+                expect(page.locator('#stats-dialog')).to_be_visible()
+                for key in ('votes','wins','solo','solo-wins','streak'):
+                    expect(page.locator('#stat-'+key)).to_have_text('1')
+                expect(page.locator('#stat-rate')).to_have_text('100%')
+                expect(page.locator('#stat-match')).to_have_text('0')
+                expect(page.locator('#stat-pending')).to_have_text('0')
+                page.locator('#stats-close').click()
+                expect(page.locator('#stats-dialog')).to_be_hidden()
                 release=hold_request('**/api/history?*',lambda:page.locator('#history-trigger').click())
                 expect(page.locator('#archive-count')).to_contain_text('履歴を読み込み中')
                 expect(page.locator('#archive-list')).to_have_attribute('aria-busy','true')
