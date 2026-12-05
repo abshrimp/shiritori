@@ -121,7 +121,7 @@ class Game:
                 # number of rare words must not outweigh a small common tier.
                 tiers={}
                 for id,priority in candidates:tiers.setdefault(priority,[]).append(id)
-                tier_weights={100:100_000_000,60:1_000_000,30:10_000,10:100,1:1}
+                tier_weights={100:10_000,60:1_000,30:100,10:10,1:1}
                 ticket=secrets.randbelow(sum(tier_weights[p] for p in tiers))
                 for priority in sorted(tiers,reverse=True):
                     weight=tier_weights[priority]
