@@ -180,16 +180,16 @@ def run(engine,executable=None):
                 assert page.locator('.search-btn').evaluate("(el)=>getComputedStyle(el,'::after').cursor")=='pointer'
                 assert page.locator('.candidate-loading').evaluate('(el)=>getComputedStyle(el).cursor')=='default'
                 assert page.locator('.candidate-loading').evaluate("(el)=>getComputedStyle(el).animationName")=='feedback-in'
-                page.wait_for_function("getComputedStyle(document.querySelector('.search-btn svg')).opacity==='0' && getComputedStyle(document.querySelector('.search-btn'),'::after').opacity==='1'")
+                page.wait_for_function("() => getComputedStyle(document.querySelector('.search-btn svg')).opacity==='0' && getComputedStyle(document.querySelector('.search-btn'),'::after').opacity==='1'",timeout=5000)
                 release()
                 expect(page.locator('[role=radio]')).to_have_count(1,timeout=5000)
                 assert page.evaluate("""() => [...document.querySelectorAll('button,button *')].every(el=>getComputedStyle(el).cursor==='pointer')""")
                 expect(page.locator('#options')).to_have_attribute('aria-busy','false')
                 expect(page.locator('.candidate-loading')).to_have_count(0)
-                page.wait_for_function("getComputedStyle(document.querySelector('.search-btn svg')).opacity==='1' && getComputedStyle(document.querySelector('.search-btn'),'::after').opacity==='0'")
+                page.wait_for_function("() => getComputedStyle(document.querySelector('.search-btn svg')).opacity==='1' && getComputedStyle(document.querySelector('.search-btn'),'::after').opacity==='0'",timeout=5000)
                 release=hold_request('**/api/vote',lambda:page.locator('#submit').click())
                 expect(page.locator('#submit')).to_have_attribute('aria-busy','true')
-                page.wait_for_function("getComputedStyle(document.querySelector('#submit-label')).opacity==='0'")
+                page.wait_for_function("() => getComputedStyle(document.querySelector('#submit-label')).opacity==='0'",timeout=5000)
                 assert page.locator('#submit-label').evaluate("(el)=>getComputedStyle(el).display")!='none'
                 expect(page.locator('#submit')).to_have_attribute('aria-label','投票を送信中…')
                 assert page.locator('#submit').evaluate("el=>getComputedStyle(el,'::before').display")=='block'
@@ -199,7 +199,7 @@ def run(engine,executable=None):
                 expect(page.locator('#submit-label')).to_contain_text('投票済み',timeout=5000)
                 expect(page.locator('#submit-label')).to_be_visible()
                 expect(page.locator('#submit')).to_have_attribute('aria-busy','false')
-                page.wait_for_function("getComputedStyle(document.querySelector('#submit-label')).opacity==='1' && getComputedStyle(document.querySelector('#submit'),'::before').opacity==='0'")
+                page.wait_for_function("() => getComputedStyle(document.querySelector('#submit-label')).opacity==='1' && getComputedStyle(document.querySelector('#submit'),'::before').opacity==='0'",timeout=5000)
                 second=context.new_page();second.goto(base+'/');expect(second.locator('#submit-label')).to_contain_text('投票済み',timeout=10000);expect(second.locator('#query')).to_be_disabled();expect(second.locator('#announcement-dialog')).to_be_hidden()
                 expect(page.locator('#results')).to_be_visible(timeout=35000)
                 expect(page.locator('#personal-result')).to_be_visible(timeout=5000)
@@ -248,7 +248,7 @@ def run(engine,executable=None):
                 motion_page.locator('#query').fill('し')
                 motion_page.locator('.search-btn').click()
                 expect(motion_page.locator('#options [role=radio]')).to_have_count(4)
-                motion_page.wait_for_function("!document.querySelector('#options').classList.contains('is-resizing')")
+                motion_page.wait_for_function("() => !document.querySelector('#options').classList.contains('is-resizing')",timeout=5000)
                 heights=motion_page.evaluate("() => window.candidateMotions")
                 assert any(end-start>100 for start,end in heights),heights
                 motion_page.emulate_media(reduced_motion='reduce')
