@@ -6,21 +6,21 @@
 
 辞書資産の公開権限を確認後、辞書キットを展開し、次の固定タグに登録します。コードのリリースと辞書のタグは別です。
 
-配布用の v3.1.1 アーカイブとチェックサムを用意し、既存の v3.1 Release の初回比較用IMEデータを再利用します。
+配布用の v3.2 アーカイブとチェックサムを用意し、既存の v3.1.1 Release の初回比較用IMEデータを再利用します。
 
 ```sh
-gh release download dictionary-2026-12-06-audited-v3-1 \
-  --repo abshrimp/shiritori --pattern nicoime-baseline.tsv.gz
-shasum -a 256 -c dictionary-2026-12-06-audited-v3-1-1.sqlite3.gz.sha256
+gh release download dictionary-2026-12-06-audited-v3-1-1 \
+  --repo abshrimp/shiritori --pattern nicoime-baseline.tsv.gz --skip-existing
+shasum -a 256 -c dictionary-2026-12-06-audited-v3-2.sqlite3.gz.sha256
 echo '948621a4bb94fa31789dba27f50395a91174acb9e10bc524ff95c15602b7878c  nicoime-baseline.tsv.gz' | shasum -a 256 -c
-gh release create dictionary-2026-12-06-audited-v3-1-1 \
-  dictionary-2026-12-06-audited-v3-1-1.sqlite3.gz \
-  dictionary-2026-12-06-audited-v3-1-1.sqlite3.gz.sha256 \
+gh release create dictionary-2026-12-06-audited-v3-2 \
+  dictionary-2026-12-06-audited-v3-2.sqlite3.gz \
+  dictionary-2026-12-06-audited-v3-2.sqlite3.gz.sha256 \
   nicoime-baseline.tsv.gz \
-  --repo abshrimp/shiritori --title 'Audited dictionary v3.1.1' --latest=false
+  --repo abshrimp/shiritori --title 'Audited dictionary v3.2' --latest=false
 ```
 
-v3.1.1の配布時点の登録語数は263,274語（JMdict由来177,665語）です。v3.1から表記と読みが矛盾するニコニコ大百科由来の1,547語を除外し、除外ID・使用キーは `retired_words` に記録しています。既存の統合マッピングとIME比較基準は維持します。固定ハッシュは `deploy/dictionary-release.json` に記録済みです。旧Releaseは削除しないでください。`.env`、`data/`、運用上の秘密情報はリポジトリに含めません。
+v3.2の配布時点の登録語数は262,526語（JMdict由来177,665語）です。v3.1.1から漢字を含む表記と読みの不一致748語を追加除外し、v3.1からの累計除外数は2,295語です。判断保留207語と正常な特殊読みは維持します。除外ID・使用キーは `retired_words` に記録し、既存の統合マッピングとIME比較基準を維持します。固定ハッシュは `deploy/dictionary-release.json` に記録済みです。旧Releaseは削除しないでください。`.env`、`data/`、運用上の秘密情報はリポジトリに含めません。
 
 サーバー（既存ApacheやMinecraftは停止不要）:
 
