@@ -444,7 +444,7 @@ class App:
                 q=req.query.get('q','');a=int(req.query.get('attempt','0'))
                 if len(q)>512 or not 1<=a<=2**53-1:raise ValueError('invalid search')
                 q=norm(q)
-                if not q or not re.fullmatch('[ぁ-ゖゝゞー]+',q):return self.reply(200,{'options':[],'message':'一致する言葉がありません'})
+                if not re.fullmatch('[ぁ-ゖゝゞー]*',q):return self.reply(200,{'options':[],'message':'一致する言葉がありません'})
                 if not sec.allow_global(p,*self.global_limits[p]):raise Busy()
                 res=self.reply(200,await h.search(q,a))
             elif p=='/api/history':

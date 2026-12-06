@@ -316,8 +316,9 @@ class Game:
     def _search(self,db,s,q,attempt,base,chars,m):
         q=norm(q)
         if control(db,now())['maintenance'] or s['phase']!='vote' or s['attempt']!=attempt:return {'options':[],'message':'ラウンドが変わりました'}
-        if not q or len(q)>512 or not re.fullmatch('[ぁ-ゖゝゞー]+',q) or m is None:return {'options':[],'message':'一致する言葉がありません'}
-        prefixes={c+q for c in chars};prefixes.update([q] if q[0] in chars else [])
+        if len(q)>512 or not re.fullmatch('[ぁ-ゖゝゞー]*',q) or m is None:return {'options':[],'message':'一致する言葉がありません'}
+        # Empty input searches the displayed starting kana and its allowed alternative.
+        prefixes={c+q for c in chars};prefixes.update([q] if q and q[0] in chars else [])
         marks=','.join('?'*len(prefixes))
         # Reuse JMdict frequency tiers for exact-reading candidates. Older dictionaries
         # without priority metadata still prefer JMdict entries over other sources.
