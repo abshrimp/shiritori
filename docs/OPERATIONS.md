@@ -22,6 +22,20 @@ gh release create dictionary-2026-12-06-audited-v3-2 \
 
 v3.2の配布時点の登録語数は262,526語（JMdict由来177,665語）です。v3.1.1から漢字を含む表記と読みの不一致748語を追加除外し、v3.1からの累計除外数は2,295語です。判断保留207語と正常な特殊読みは維持します。除外ID・使用キーは `retired_words` に記録し、既存の統合マッピングとIME比較基準を維持します。固定ハッシュは `deploy/dictionary-release.json` に記録済みです。旧Releaseは削除しないでください。`.env`、`data/`、運用上の秘密情報はリポジトリに含めません。
 
+### 本体 v1.1.1 の公開
+
+辞書 v3.2 のReleaseを先に公開し、関連PRを `main` にマージしてCIの成功を確認してから、対象のマージ済みコミットに本体タグ `v1.1.1` を付けます。辞書タグとは独立しています。
+
+```sh
+git switch main
+git pull --ff-only
+gh release create v1.1.1 --repo abshrimp/shiritori \
+  --target "$(git rev-parse HEAD)" --title v1.1.1 \
+  --generate-notes --notes-start-tag v1.1.0 --latest
+```
+
+本体タグのpushにより既存のRelease containerワークフローが実行されます。GitHub Releaseの公開だけでは本番サーバーは更新されません。
+
 サーバー（既存ApacheやMinecraftは停止不要）:
 
 ```sh
