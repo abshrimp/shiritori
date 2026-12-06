@@ -165,6 +165,16 @@ class Realtime(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await submit('test'),200);self.assertEqual(await submit('test'),400)
             self.assertEqual(post.call_count,1);self.assertFalse(post.call_args.kwargs['allow_redirects']);self.assertEqual(post.call_args.kwargs['json']['remoteip'],'192.0.2.9')
         self.assertEqual(hub.verifying,0)
+    async def test_empty_search_api(self):
+        a=self.session('192.0.2.3');await self.stream(a)
+        for q in ('',' 　'):
+            async with a.get(self.server.make_url('/api/search'),params={'q':q,'attempt':1}) as r:
+                self.assertEqual(r.status,200)
+                self.assertEqual(await r.json(),{'options':[],'message':'候補が複数あります。もう少し入力してください'})
+        async with a.get(self.server.make_url('/api/search'),params={'q':'','attempt':2}) as r:
+            self.assertEqual((await r.json())['message'],'ラウンドが変わりました')
+        async with a.get(self.server.make_url('/api/search'),params={'q':'abc','attempt':1}) as r:
+            self.assertEqual((await r.json())['message'],'一致する言葉がありません')
     async def test_cached_search_and_static(self):
         a=self.session('192.0.2.3');await self.stream(a)
         url=self.server.make_url('/api/search?q=しし&attempt=1')
